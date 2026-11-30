@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { bounceRate, Change, formatCount, formatSeconds, visitSeconds } from './analytics-numbers';
 
 interface AnalyticsTabProps {
   projectId: string;
@@ -37,16 +38,8 @@ const RANGES: { value: AnalyticsRange; label: string }[] = [
   { value: '30d', label: '30 days' },
 ];
 
-const number = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
-
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : 'An unexpected error occurred';
-
-function visitLength(stats: AnalyticsStats): string {
-  if (!stats.visits) return '—';
-  const seconds = Math.round(stats.totaltime / stats.visits);
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-}
 
 function Notice({ tone, children }: { tone: 'warn' | 'info'; children: React.ReactNode }) {
   return tone === 'warn' ? (
@@ -416,13 +409,32 @@ function AnalyticsStatsView({
 
   const tiles = stats
     ? [
-        { label: 'Visitors', value: number.format(stats.visitors) },
-        { label: 'Page views', value: number.format(stats.pageviews) },
+        {
+          label: 'Visitors',
+          value: formatCount(stats.visitors),
+          change: <Change current={stats.visitors} previous={stats.previous.visitors} />,
+        },
+        {
+          label: 'Page views',
+          value: formatCount(stats.pageviews),
+          change: <Change current={stats.pageviews} previous={stats.previous.pageviews} />,
+        },
         {
           label: 'Bounce rate',
-          value: stats.visits ? `${Math.round((stats.bounces / stats.visits) * 100)}%` : '—',
+          value: bounceRate(stats) === null ? '—' : `${Math.round(bounceRate(stats)!)}%`,
+          change: (
+            <Change
+              current={bounceRate(stats)}
+              previous={bounceRate(stats.previous)}
+              higherIsBetter={false}
+            />
+          ),
         },
-        { label: 'Avg. visit', value: visitLength(stats) },
+        {
+          label: 'Avg. visit',
+          value: formatSeconds(visitSeconds(stats)),
+          change: <Change current={visitSeconds(stats)} previous={visitSeconds(stats.previous)} />,
+        },
       ]
     : null;
 
@@ -455,13 +467,21 @@ function AnalyticsStatsView({
           aria-busy={!stats && !error}
         >
           {(
-            tiles ?? Array.from({ length: 4 }, (_, i) => ({ label: `loading-${i}`, value: '' }))
+            tiles ??
+            Array.from({ length: 4 }, (_, i) => ({
+              label: `loading-${i}`,
+              value: '',
+              change: null as React.ReactNode,
+            }))
           ).map((tile) => (
             <div key={tile.label} className="bg-card px-4 py-3">
               {tiles ? (
                 <>
                   <dt className="text-xs text-muted-foreground">{tile.label}</dt>
-                  <dd className="mt-1 font-mono text-2xl tabular-nums">{tile.value}</dd>
+                  <dd className="mt-1 flex items-baseline gap-2">
+                    <span className="font-mono text-2xl tabular-nums">{tile.value}</span>
+                    {tile.change}
+                  </dd>
                 </>
               ) : (
                 <div className="h-14 animate-pulse rounded bg-surface-muted/50" />
@@ -495,7 +515,7 @@ function AnalyticsStatsView({
                       />
                       <span className="relative min-w-0 truncate pl-2 font-mono">{page.path}</span>
                       <span className="relative shrink-0 pr-2 font-mono text-muted-foreground tabular-nums">
-                        {number.format(page.views)}
+                        {formatCount(page.views)}
                       </span>
                     </li>
                   );

@@ -144,6 +144,14 @@ export interface AnalyticsStats {
   bounces: number;
   /** Seconds, summed over visits. */
   totaltime: number;
+  /** The same numbers for the period just before. */
+  previous: {
+    pageviews: number;
+    visitors: number;
+    visits: number;
+    bounces: number;
+    totaltime: number;
+  };
   top_pages: { path: string; views: number }[];
 }
 

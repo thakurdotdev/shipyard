@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import type { DeploymentEvent, ProjectState } from '../project-state';
 import { DeploymentProgress } from './deployment-pipeline';
 import { BuildLogsSheet, DeploymentRow, isRollback } from './deployment-list';
+import { AnalyticsPanel } from './analytics-panel';
 import { DomainPanel, MonitoringPanel } from './health-panels';
 import { ProductionPanel } from './production-panel';
 import { RuntimePanel } from './runtime-panel';
@@ -145,6 +146,7 @@ export function OverviewTab({
       <aside className="min-w-0 space-y-4" aria-label="Project health">
         <RuntimePanel project={project} />
         <MonitoringPanel projectId={project.id} />
+        {project.umami_website_id && <AnalyticsPanel projectId={project.id} />}
         <DomainPanel
           projectId={project.id}
           domain={project.domain}
