@@ -2,7 +2,8 @@ import { describe, expect, it } from 'bun:test';
 
 process.env.DATABASE_URL ||= 'postgres://localhost:5432/unused';
 
-const { matchByDomain, normalizeHost, trackerIdsIn } = await import('./analytics-service');
+const { matchByDomain, normalizeHost, scriptUrlsIn, trackerIdsIn, trackerIdsInScript } =
+  await import('./analytics-service');
 
 const ID = '3f1c2a5e-9b7d-4c1e-8f2a-6d5b4c3a2b1c';
 const OTHER = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
@@ -56,5 +57,30 @@ describe('trackerIdsIn', () => {
   it('ignores pages without Umami', () => {
     expect(trackerIdsIn('<html><head></head></html>')).toEqual([]);
     expect(trackerIdsIn('data-website-id="not-a-uuid"')).toEqual([]);
+  });
+});
+
+describe('trackerIdsInScript', () => {
+  it('finds a tracker an SPA bundle adds at run time', () => {
+    // As built by syncvibe's Vite bundle.
+    const js = `{const t=document.createElement("script");t.defer=!0,t.src="https://analytics.example/script.js",t.setAttribute("data-website-id","${ID}"),document.head.appendChild(t)}`;
+    expect(trackerIdsInScript(js)).toEqual([ID]);
+    expect(trackerIdsInScript(`s.dataset.websiteId = '${OTHER}';`)).toEqual([OTHER]);
+    expect(trackerIdsInScript(`const id = "${ID}";`)).toEqual([]);
+  });
+});
+
+describe('scriptUrlsIn', () => {
+  it('lists the page’s own scripts, resolved and without duplicates', () => {
+    const html = `
+      <script type="module" crossorigin src="/assets/index-Ab12.js"></script>
+      <script src=chunk.js></script>
+      <script src="https://cdn.example.com/lib.js"></script>
+      <script defer src="https://site.example.com/assets/index-Ab12.js"></script>
+      <script>inline()</script>`;
+    expect(scriptUrlsIn(html, 'https://site.example.com/')).toEqual([
+      'https://site.example.com/assets/index-Ab12.js',
+      'https://site.example.com/chunk.js',
+    ]);
   });
 });

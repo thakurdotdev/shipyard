@@ -10,6 +10,7 @@ export const PROJECT_TABS = [
   'logs',
   'environment',
   'uptime',
+  'analytics',
   'settings',
 ] as const;
 export type ProjectTab = (typeof PROJECT_TABS)[number];
@@ -21,6 +22,7 @@ const LABELS: Record<ProjectTab, string> = {
   environment: 'Environment',
   // The URL keeps "uptime" so existing links still work.
   uptime: 'Monitoring',
+  analytics: 'Analytics',
   settings: 'Settings',
 };
 
@@ -29,10 +31,13 @@ export function ProjectTabs({
   projectId,
   current,
   buildCount,
+  hidden = [],
 }: {
   projectId: string;
   current: ProjectTab;
   buildCount: number;
+  /** Tabs this project doesn't offer (Analytics until Umami is connected). */
+  hidden?: ProjectTab[];
 }) {
   const activeRef = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
@@ -51,7 +56,7 @@ export function ProjectTabs({
         aria-label="Project sections"
         className="page-width no-scrollbar relative flex gap-1 overflow-x-auto [mask-image:linear-gradient(to_right,black_85%,transparent)] sm:[mask-image:none]"
       >
-        {PROJECT_TABS.map((tab) => {
+        {PROJECT_TABS.filter((tab) => !hidden.includes(tab)).map((tab) => {
           const active = tab === current;
           return (
             <Link

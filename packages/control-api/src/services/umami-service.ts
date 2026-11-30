@@ -2,7 +2,7 @@ import { SettingsService } from './settings-service';
 
 /**
  * Client for a self-hosted Umami (v2 or v3) on its own server. ShipYard signs in with the
- * account from Settings → Analytics and creates one Umami website per project.
+ * account from Settings → Analytics (Umami) and creates one Umami website per project.
  */
 
 export class UmamiError extends Error {}
@@ -115,7 +115,8 @@ export const UmamiService = {
 
   /** Sign in with explicit details (to check them before saving) or the saved ones. */
   async login(config: UmamiConfig | null = umamiConfig()): Promise<string> {
-    if (!config) throw new UmamiError('Umami is not connected. Add it in Settings → Analytics.');
+    if (!config)
+      throw new UmamiError('Umami is not connected. Add it in Settings → Analytics (Umami).');
     const response = await call(`${config.url}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -135,7 +136,8 @@ export const UmamiService = {
   /** Authenticated API call; signs in again once when the cached token has expired. */
   async request(path: string, init: RequestInit = {}): Promise<Response> {
     const config = umamiConfig();
-    if (!config) throw new UmamiError('Umami is not connected. Add it in Settings → Analytics.');
+    if (!config)
+      throw new UmamiError('Umami is not connected. Add it in Settings → Analytics (Umami).');
     const key = accountKey(config);
     for (let attempt = 0; attempt < 2; attempt++) {
       const fresh = !token || token.key !== key;

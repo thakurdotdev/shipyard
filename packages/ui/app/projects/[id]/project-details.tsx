@@ -20,6 +20,8 @@ import { DeploymentsTab } from './components/deployments-tab';
 import { EnvironmentTab } from './components/environment-tab';
 import { LogsTab } from './components/logs-tab';
 import { OverviewTab } from './components/overview-tab';
+import { AnalyticsTab } from './components/analytics-tab';
+import { useAnalyticsAvailable } from '@/components/deploy/analytics-toggle';
 import { ProjectHeader } from './components/project-header';
 import { ProjectTabs, type ProjectTab, PROJECT_TABS } from './components/project-tabs';
 import { SettingsTab } from './components/settings-tab';
@@ -126,7 +128,9 @@ function ProjectDetailsContent() {
   const id = useProjectId();
   const searchParams = useSearchParams();
   const requested = searchParams.get('tab') as ProjectTab | null;
-  const tab: ProjectTab = requested && PROJECT_TABS.includes(requested) ? requested : 'overview';
+  const requestedTab: ProjectTab =
+    requested && PROJECT_TABS.includes(requested) ? requested : 'overview';
+  const analyticsAvailable = useAnalyticsAvailable();
 
   const projectQuery = useProject(id);
   const buildsQuery = useBuilds(id);
@@ -172,6 +176,16 @@ function ProjectDetailsContent() {
     }
     return <ProjectSkeleton />;
   }
+
+  // Analytics is optional: offered once Umami is connected, or while the project still has a
+  // link or tracker from before (so it can be removed).
+  const showAnalytics =
+    analyticsAvailable === true || !!project.analytics_enabled || !!project.umami_website_id;
+  // A link to a tab this project doesn't offer opens the overview (once that's known).
+  const tab: ProjectTab =
+    requestedTab === 'analytics' && !showAnalytics && analyticsAvailable !== null
+      ? 'overview'
+      : requestedTab;
 
   const state = deriveProjectState({
     project,
@@ -236,7 +250,12 @@ function ProjectDetailsContent() {
         }
         onStop={stopDeployment}
       />
-      <ProjectTabs projectId={project.id} current={tab} buildCount={builds.length} />
+      <ProjectTabs
+        projectId={project.id}
+        current={tab}
+        buildCount={builds.length}
+        hidden={showAnalytics ? [] : ['analytics']}
+      />
 
       <div className="page-width pt-6">
         {tab === 'overview' && (
@@ -276,6 +295,22 @@ function ProjectDetailsContent() {
           />
         )}
         {tab === 'uptime' && <UptimeTab project={project} />}
+        {tab === 'analytics' && (
+          <AnalyticsTab
+            projectId={project.id}
+            onAnalyticsChange={(settings) =>
+              setQueryData<Project | undefined>(queryKeys.project(project.id), (prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      analytics_enabled: settings.enabled,
+                      umami_website_id: settings.website_id,
+                    }
+                  : prev,
+              )
+            }
+          />
+        )}
         {tab === 'settings' && (
           <SettingsTab
             project={project}
