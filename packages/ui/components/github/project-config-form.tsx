@@ -43,6 +43,7 @@ import {
   passwordProtectionError,
   toAccessPayload,
 } from '@/components/deploy/password-protection-fields';
+import { AnalyticsToggle, useAnalyticsAvailable } from '@/components/deploy/analytics-toggle';
 import { GitRepository } from './repository-list';
 import { BranchSelect } from './branch-select';
 import type { BranchList } from '@/lib/types';
@@ -94,6 +95,8 @@ export interface ProjectConfig {
   envVars: Record<string, string>;
   autoDeploy: boolean;
   access?: { password: string; session_hours: number };
+  /** Turn Umami analytics on with the project. */
+  analytics?: boolean;
 }
 
 type CheckStatus = 'idle' | 'loading' | 'available' | 'unavailable' | 'error';
@@ -221,6 +224,8 @@ export function ProjectConfigForm({
   const [port, setPort] = useState('');
   const [appType, setAppType] = useState<AppType>(detectedAppType ?? 'nextjs');
   const [buildCommand, setBuildCommand] = useState(() => defaultBuildFor(appType));
+  const analyticsAvailable = useAnalyticsAvailable();
+  const [analytics, setAnalytics] = useState(false);
   const [protection, setProtection] = useState<PasswordProtectionValue>(
     DEFAULT_PASSWORD_PROTECTION,
   );
@@ -326,6 +331,7 @@ export function ProjectConfigForm({
       envVars: Object.fromEntries(definedEnvVars.map((v) => [v.key, v.value])),
       autoDeploy,
       access: toAccessPayload(protection),
+      analytics: analyticsAvailable === true && analytics,
     });
   };
 
@@ -673,6 +679,11 @@ export function ProjectConfigForm({
               onChange={setProtection}
               showErrors={submitted}
             />
+            {analyticsAvailable && (
+              <div className="mt-3">
+                <AnalyticsToggle checked={analytics} onCheckedChange={setAnalytics} />
+              </div>
+            )}
           </Section>
 
           {/* Advanced */}

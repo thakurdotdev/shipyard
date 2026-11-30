@@ -28,6 +28,7 @@ import {
   passwordProtectionError,
   toAccessPayload,
 } from './deploy/password-protection-fields';
+import { AnalyticsToggle, useAnalyticsAvailable } from './deploy/analytics-toggle';
 import {
   AppType,
   FRAMEWORK_OPTIONS,
@@ -65,6 +66,8 @@ export function ManualProjectForm() {
   };
 
   const [envRows, setEnvRows] = useState<EnvRow[]>([]);
+  const analyticsAvailable = useAnalyticsAvailable();
+  const [analytics, setAnalytics] = useState(false);
   const [protection, setProtection] = useState<PasswordProtectionValue>(
     DEFAULT_PASSWORD_PROTECTION,
   );
@@ -184,7 +187,13 @@ export function ManualProjectForm() {
         domain: formData.domain || '',
         env_vars: envVarsRecord,
         access: toAccessPayload(protection),
+        analytics: analyticsAvailable === true && analytics,
       });
+      if (project.analytics_error) {
+        toast.warning('Project created, but analytics could not be turned on', {
+          description: `${project.analytics_error} Try again from the project's Settings tab.`,
+        });
+      }
       router.push(`/projects/${project.id}`);
     } catch (error: any) {
       console.error(error);
@@ -412,6 +421,11 @@ export function ManualProjectForm() {
                 onChange={setProtection}
                 showErrors={submitted}
               />
+              {analyticsAvailable && (
+                <div className="mt-3">
+                  <AnalyticsToggle checked={analytics} onCheckedChange={setAnalytics} />
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>

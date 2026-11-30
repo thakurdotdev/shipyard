@@ -2,6 +2,12 @@ import { API_URL } from '@/lib/api-url';
 
 import {
   AccessSettings,
+  AnalyticsRange,
+  AnalyticsSettings,
+  AnalyticsStats,
+  LinkExistingResult,
+  SiteTracker,
+  WebsiteChoices,
   BranchList,
   DomainCheck,
   DomainSwitch,
@@ -204,6 +210,89 @@ export const api = {
     if (!res.ok) {
       const error = await res.json().catch(() => ({ error: 'Failed to update access settings' }));
       throw new Error(error.error || error.message || 'Failed to update access settings');
+    }
+    return res.json();
+  },
+
+  /** Whether Umami is connected, so new projects can turn analytics on. */
+  async getAnalyticsStatus(): Promise<{ configured: boolean }> {
+    const res = await fetch(`${API_URL}/projects/analytics-status`, {
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    if (!res.ok) return { configured: false };
+    return res.json();
+  },
+
+  async getAnalyticsSettings(projectId: string): Promise<AnalyticsSettings> {
+    const res = await fetch(`${API_URL}/projects/${projectId}/analytics`, {
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    if (!res.ok) throw new Error('Failed to fetch analytics settings');
+    return res.json();
+  },
+
+  /** `enabled` adds or removes the tracker; `website_id` links an existing website (null unlinks). */
+  async updateAnalyticsSettings(
+    projectId: string,
+    change: { enabled?: boolean; website_id?: string | null },
+  ): Promise<AnalyticsSettings> {
+    const res = await fetch(`${API_URL}/projects/${projectId}/analytics`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(change),
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({ error: 'Failed to update analytics' }));
+      throw new Error(error.error || error.message || 'Failed to update analytics');
+    }
+    return res.json();
+  },
+
+  async getWebsiteChoices(projectId: string): Promise<WebsiteChoices> {
+    const res = await fetch(`${API_URL}/projects/${projectId}/analytics/websites`, {
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({ error: 'Failed to list Umami websites' }));
+      throw new Error(error.error || error.message || 'Failed to list Umami websites');
+    }
+    return res.json();
+  },
+
+  async getSiteTracker(projectId: string): Promise<SiteTracker> {
+    const res = await fetch(`${API_URL}/projects/${projectId}/analytics/site-tracker`, {
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    if (!res.ok) throw new Error('Failed to check the site');
+    return res.json();
+  },
+
+  /** Link every unlinked project to its existing Umami website (by tracker on the site or domain). */
+  async linkExistingAnalytics(): Promise<LinkExistingResult> {
+    const res = await fetch(`${API_URL}/projects/analytics/link-existing`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({ error: 'Failed to link websites' }));
+      throw new Error(error.error || error.message || 'Failed to link websites');
+    }
+    return res.json();
+  },
+
+  async getAnalyticsStats(projectId: string, range: AnalyticsRange): Promise<AnalyticsStats> {
+    const res = await fetch(`${API_URL}/projects/${projectId}/analytics/stats?range=${range}`, {
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({ error: 'Failed to load analytics' }));
+      throw new Error(error.error || error.message || 'Failed to load analytics');
     }
     return res.json();
   },

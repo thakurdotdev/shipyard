@@ -10,6 +10,7 @@ import { LogService } from './log-service';
 import { EventStreamService } from './event-stream-service';
 import { isStaticFramework, servesStaticFiles } from '../config/framework-config';
 import { GateService } from './gate-service';
+import { AnalyticsService } from './analytics-service';
 import { GitHubDeploymentStatus } from './github-deployment-status';
 import { DeployNotifications } from './deploy-notifications';
 import { deployEngineFetch } from './deploy-engine-client';
@@ -257,6 +258,8 @@ export const DeploymentService = {
           gated: await GateService.isEnabled(projectId),
           preDeployCommand: project.pre_deploy_command,
           aliases: domainAliases(project),
+          // Always explicit: the stored setting wins over whatever the live config has.
+          analytics: AnalyticsService.siteAnalytics(project),
         }),
       });
 

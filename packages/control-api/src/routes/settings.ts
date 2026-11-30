@@ -2,6 +2,8 @@ import { config, getServerHost } from '@shipyard/config';
 import { Elysia, t } from 'elysia';
 import { GitHubService, resetGitHubAppCache } from '../services/github-service';
 import { engineDockerAvailable } from '../services/engine-settings';
+import { AnalyticsService } from '../services/analytics-service';
+import { umamiConfig, UmamiError, UmamiService } from '../services/umami-service';
 import {
   isGitHubAppConfigured,
   isGitHubLoginConfigured,
@@ -60,6 +62,11 @@ async function fullView() {
       docker_available: await engineDockerAvailable(),
       max_build_concurrency: MAX_BUILD_CONCURRENCY,
     },
+    analytics: {
+      /** URL, username and password are all set. */
+      umami_ready: UmamiService.isConfigured(),
+      script_url: UmamiService.scriptSrc(),
+    },
     github: {
       login_ready: isGitHubLoginConfigured(),
       app_ready: isGitHubAppConfigured(),
@@ -95,6 +102,16 @@ export const settingsRoutes = new Elysia({ prefix: '/settings' }).get('', fullVi
         };
       }
     }
+    const umamiKeys = Object.keys(updates).filter((key) => key.startsWith('umami_'));
+    const before = { src: UmamiService.scriptSrc() };
+    const previous = Object.fromEntries(
+      umamiKeys.map((key) => [
+        key,
+        SettingsService.source(key as SettingKey) === 'dashboard'
+          ? SettingsService.get(key as SettingKey)!
+          : null,
+      ]),
+    ) as Partial<Record<SettingKey, string | null>>;
     try {
       await SettingsService.set(updates);
     } catch (error) {
@@ -102,6 +119,27 @@ export const settingsRoutes = new Elysia({ prefix: '/settings' }).get('', fullVi
       return { error: error instanceof Error ? error.message : 'Could not save settings' };
     }
     if (Object.keys(updates).some((key) => key.startsWith('github_'))) resetGitHubAppCache();
+    if (umamiKeys.length) {
+      UmamiService.resetSession();
+      // New sign-in details must work before they replace ones that did.
+      const account = umamiConfig();
+      if (account && umamiKeys.some((key) => key !== 'umami_script_name')) {
+        try {
+          await UmamiService.login(account);
+        } catch (error) {
+          await SettingsService.set(previous);
+          UmamiService.resetSession();
+          set.status = 400;
+          return {
+            error: error instanceof UmamiError ? error.message : 'Could not sign in to Umami',
+          };
+        }
+      }
+      if (UmamiService.scriptSrc() !== before.src) {
+        // Not awaited: rewriting many sites' configs must not hold up the save.
+        void AnalyticsService.reapplyAll();
+      }
+    }
     return fullView();
   },
   {

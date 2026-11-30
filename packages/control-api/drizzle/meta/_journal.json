@@ -92,6 +92,13 @@
       "when": 1795794685601,
       "tag": "0012_deployments_project_id_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796061301045,
+      "tag": "0013_umami_analytics",
+      "breakpoints": true
     }
   ]
 }

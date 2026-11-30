@@ -6,6 +6,7 @@ import type { DomainDnsStatus, DomainSslStatus } from '../db/schema';
 import { eq } from 'drizzle-orm';
 import { CloudflareService } from './cloudflare-service';
 import { GateService } from './gate-service';
+import { AnalyticsService } from './analytics-service';
 import {
   domainForSite,
   parseAliasRecords,
@@ -62,6 +63,8 @@ export const DomainService = {
     const serverHost = await getServerHost();
     // Protected sites must never be served unauthenticated, even briefly while the domain is set up.
     const gated = await GateService.isEnabled(projectId);
+    // Likewise the analytics tracker, so a new domain keeps it from the first response.
+    const analytics = await AnalyticsService.forProject(projectId);
 
     console.log(
       `[DomainService] Starting provision for ${names.join(', ')} (project: ${projectId})`,
@@ -223,7 +226,7 @@ export const DomainService = {
           const httpConfigRes = await deployEngineFetch(`/nginx/http-only`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ subdomain: site, port, gated, aliases }),
+            body: JSON.stringify({ subdomain: site, port, gated, aliases, analytics }),
           });
 
           if (!httpConfigRes.ok) {
@@ -306,7 +309,7 @@ export const DomainService = {
         const nginxRes = await deployEngineFetch(`/nginx/upgrade-https`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ subdomain: site, port, gated, aliases }),
+          body: JSON.stringify({ subdomain: site, port, gated, aliases, analytics }),
         });
 
         if (!nginxRes.ok) {
