@@ -32,7 +32,7 @@ export interface SiteAnalytics {
 }
 
 export interface AnalyticsSettings {
-  /** Umami is connected in Settings → Analytics. */
+  /** Umami is connected in Settings → Analytics (Umami). */
   configured: boolean;
   /** nginx adds the tracker to the site's pages. */
   enabled: boolean;
@@ -85,7 +85,16 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** `data-website-id="…"` as an HTML attribute, or as a prop in a serialized (RSC) payload. */
 const TRACKER_ID =
   /data-website-id\\?["']?\s*[:=]\s*\\?["']?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
+/**
+ * In a script bundle the tracker is usually built at run time, e.g.
+ * `setAttribute("data-website-id","…")` or `dataset.websiteId = "…"`.
+ */
+const SCRIPT_TRACKER_ID =
+  /(?:data-website-id|websiteId)[^0-9a-f]{0,20}([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
 const SITE_CHECK_TIMEOUT_MS = 5000;
+/** Scripts read when the page itself has no tracker: enough for an SPA's entry bundle. */
+const MAX_SCRIPTS = 8;
+const MAX_SCRIPT_BYTES = 5_000_000;
 
 /** `https://www.Example.com:443/x` and `example.com` name the same site. */
 export function normalizeHost(value: string | null | undefined): string | null {
@@ -104,6 +113,26 @@ export function normalizeHost(value: string | null | undefined): string | null {
 /** Umami website IDs in a page's HTML, once per occurrence. */
 export function trackerIdsIn(html: string): string[] {
   return [...html.matchAll(TRACKER_ID)].map((match) => match[1].toLowerCase());
+}
+
+/** Umami website IDs a script bundle sets on a tracker it creates. */
+export function trackerIdsInScript(js: string): string[] {
+  return [...js.matchAll(SCRIPT_TRACKER_ID)].map((match) => match[1].toLowerCase());
+}
+
+/** The page's own scripts (same origin), in page order. */
+export function scriptUrlsIn(html: string, pageUrl: string): string[] {
+  const origin = new URL(pageUrl).origin;
+  const urls = new Set<string>();
+  for (const match of html.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)/gi)) {
+    try {
+      const url = new URL(match[1], pageUrl);
+      if (url.origin === origin) urls.add(url.href);
+    } catch {
+      // Not a URL.
+    }
+  }
+  return [...urls];
 }
 
 /** The only website whose domain is the project's, or null (none, or ambiguous). */
@@ -186,14 +215,16 @@ export const AnalyticsService = {
     project: Pick<ProjectRow, 'domain' | 'analytics_enabled' | 'umami_website_id'>,
   ): Promise<SiteTracker> {
     if (!project.domain) return { reachable: false, app_website_ids: [] };
-    let html: string;
-    try {
-      const response = await fetch(`https://${project.domain}/`, {
+    const pageUrl = `https://${project.domain}/`;
+    const get = (url: string, accept: string) =>
+      fetch(url, {
         redirect: 'follow',
-        headers: { Accept: 'text/html', 'User-Agent': 'ShipYard analytics check' },
+        headers: { Accept: accept, 'User-Agent': 'ShipYard analytics check' },
         signal: AbortSignal.timeout(SITE_CHECK_TIMEOUT_MS),
       });
-      html = (await response.text()).slice(0, 2_000_000);
+    let html: string;
+    try {
+      html = (await (await get(pageUrl, 'text/html')).text()).slice(0, 2_000_000);
     } catch {
       return { reachable: false, app_website_ids: [] };
     }
@@ -202,6 +233,21 @@ export const AnalyticsService = {
     if (this.siteAnalytics(project)) {
       const own = ids.indexOf(project.umami_website_id!.toLowerCase());
       if (own !== -1) ids.splice(own, 1);
+    }
+    if (ids.length === 0) {
+      // Single-page apps often add the tracker from their bundle once the page has loaded.
+      const scripts = scriptUrlsIn(html, pageUrl).slice(0, MAX_SCRIPTS);
+      const found = await Promise.all(
+        scripts.map(async (url) => {
+          try {
+            const js = (await (await get(url, '*/*')).text()).slice(0, MAX_SCRIPT_BYTES);
+            return trackerIdsInScript(js);
+          } catch {
+            return [];
+          }
+        }),
+      );
+      ids.push(...found.flat());
     }
     return { reachable: true, app_website_ids: [...new Set(ids)] };
   },
@@ -253,7 +299,7 @@ export const AnalyticsService = {
     let enabled = input.enabled ?? project.analytics_enabled;
     let websiteId = project.umami_website_id;
     if ((enabled || input.websiteId) && !UmamiService.isConfigured()) {
-      throw new AnalyticsError('Connect Umami in Settings → Analytics first.');
+      throw new AnalyticsError('Connect Umami in Settings → Analytics (Umami) first.');
     }
     try {
       if (input.websiteId === null) {
@@ -360,6 +406,23 @@ export const AnalyticsService = {
       throw new AnalyticsError(
         `Could not update the web server: ${(await response.text()).slice(0, 300)}`,
       );
+    }
+  },
+
+  /**
+   * After a deploy that sent `applied` to the web server: if the stored setting has changed
+   * since (the switch was flipped mid-deploy), apply the stored one again. Best effort.
+   */
+  async reconcile(projectId: string, applied: SiteAnalytics | null): Promise<void> {
+    try {
+      const project = await db.query.projects.findFirst({ where: eq(projects.id, projectId) });
+      if (!project) return;
+      const current = this.siteAnalytics(project);
+      if (JSON.stringify(current) === JSON.stringify(applied)) return;
+      console.log(`[Analytics] Tracker of ${project.name} changed during a deploy; applying it`);
+      await this.applyToProxy(project, current);
+    } catch (error) {
+      console.error(`[Analytics] Could not re-apply the tracker of ${projectId}`, error);
     }
   },
 

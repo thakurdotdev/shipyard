@@ -243,6 +243,8 @@ export const DeploymentService = {
             .replace(/[^a-z0-9-]/g, '-')
             .replace(/^-+|-+$/g, '');
 
+      // Read now, not when the activation started: domain setup can take minutes.
+      const analytics = await AnalyticsService.forProject(projectId);
       const res = await deployEngineFetch(`/activate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -259,7 +261,7 @@ export const DeploymentService = {
           preDeployCommand: project.pre_deploy_command,
           aliases: domainAliases(project),
           // Always explicit: the stored setting wins over whatever the live config has.
-          analytics: AnalyticsService.siteAnalytics(project),
+          analytics,
         }),
       });
 
@@ -316,6 +318,10 @@ export const DeploymentService = {
           'active',
           'Application is live! 🎉',
         );
+
+        // The tracker switch may have changed while the engine was activating; this
+        // activation then wrote the old setting over it.
+        void AnalyticsService.reconcile(projectId, analytics);
 
         // Retention runs after the switch, so a failed deploy never deletes anything.
         void import('./build-retention')

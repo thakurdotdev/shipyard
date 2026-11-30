@@ -15,6 +15,8 @@ import type {
 import { Button } from '@/components/ui/button';
 import { FilterTabs } from '@/components/ui/filter-tabs';
 import { SettingsSection } from '@/components/settings/settings-section';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Panel, PanelBody, PanelHeader } from '@/components/ui/panel';
 import {
   Select,
   SelectContent,
@@ -24,7 +26,7 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 
-interface AnalyticsCardProps {
+interface AnalyticsTabProps {
   projectId: string;
   onAnalyticsChange?: (settings: AnalyticsSettings) => void;
 }
@@ -60,7 +62,8 @@ function Notice({ tone, children }: { tone: 'warn' | 'info'; children: React.Rea
   );
 }
 
-export function AnalyticsCard({ projectId, onAnalyticsChange }: AnalyticsCardProps) {
+/** Visitor numbers from Umami, and how the project is linked and tracked. */
+export function AnalyticsTab({ projectId, onAnalyticsChange }: AnalyticsTabProps) {
   const [settings, setSettings] = useState<AnalyticsSettings | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -156,123 +159,130 @@ export function AnalyticsCard({ projectId, onAnalyticsChange }: AnalyticsCardPro
   const tracksItself = !!linked && !settings?.enabled && !!appIds?.includes(linked);
   const untracked = !!linked && !settings?.enabled && appIds !== null && !appIds.includes(linked);
 
+  if (loadFailed) {
+    return (
+      <Panel>
+        <EmptyState title="Couldn’t load analytics" description="Reload the page to try again." />
+      </Panel>
+    );
+  }
+  if (!settings) {
+    return <div className="h-96 animate-pulse rounded-xl border border-border bg-card" />;
+  }
+
   return (
-    <SettingsSection
-      id="analytics"
-      title="Analytics"
-      description="Visitor numbers from your Umami. Link the project’s Umami website to see them here. The switch adds the tracker to every page through the web server: no code changes, no redeploy."
-      aside={
-        <Switch
-          aria-label="Add the Umami tracker to the site"
-          title="Add the Umami tracker to the site"
-          checked={settings?.enabled ?? false}
-          onCheckedChange={toggle}
-          disabled={!settings || saving || (!settings.configured && !settings.enabled)}
+    <div className="space-y-5">
+      {linked && settings.configured && (
+        <AnalyticsStatsView
+          projectId={projectId}
+          websiteName={settings.website?.name ?? null}
+          dashboardUrl={settings.dashboard_url}
         />
-      }
-    >
-      {loadFailed && (
-        <p role="alert" className="text-sm text-destructive">
-          Couldn’t load analytics settings. Reload the page to try again.
-        </p>
       )}
-      {!loadFailed && !settings && (
-        <div className="h-16 animate-pulse rounded-lg bg-surface-muted/50" />
-      )}
+      <SettingsSection
+        id="analytics-setup"
+        title="Setup"
+        description="Link the project’s Umami website to see its numbers here. The switch adds the Umami tracker to every page through the web server: no code changes, no redeploy."
+        aside={
+          <Switch
+            aria-label="Add the Umami tracker to the site"
+            title="Add the Umami tracker to the site"
+            checked={settings?.enabled ?? false}
+            onCheckedChange={toggle}
+            disabled={!settings || saving || (!settings.configured && !settings.enabled)}
+          />
+        }
+      >
+        {!settings.configured && (
+          <p className="text-[13px] leading-5 text-muted-foreground">
+            Connect Umami first in{' '}
+            <Link
+              href="/settings"
+              className="font-medium text-foreground underline underline-offset-2"
+            >
+              Settings → Analytics (Umami)
+            </Link>
+            .
+          </p>
+        )}
 
-      {settings && !settings.configured && (
-        <p className="text-[13px] leading-5 text-muted-foreground">
-          Connect Umami first in{' '}
-          <Link
-            href="/settings"
-            className="font-medium text-foreground underline underline-offset-2"
-          >
-            Settings → Analytics (Umami)
-          </Link>
-          .
-        </p>
-      )}
-
-      {settings?.configured && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
-          <div className="min-w-0 text-[13px]">
-            <div className="text-xs text-muted-foreground">Umami website</div>
-            {linked ? (
-              <div className="truncate">
-                <span className="font-medium">{settings.website?.name ?? 'Linked website'}</span>
-                {settings.website?.domain && (
-                  <span className="text-muted-foreground"> · {settings.website.domain}</span>
+        {settings?.configured && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
+            <div className="min-w-0 text-[13px]">
+              <div className="text-xs text-muted-foreground">Umami website</div>
+              {linked ? (
+                <div className="truncate">
+                  <span className="font-medium">{settings.website?.name ?? 'Linked website'}</span>
+                  {settings.website?.domain && (
+                    <span className="text-muted-foreground"> · {settings.website.domain}</span>
+                  )}
+                  {!settings.website && (
+                    <span className="font-mono text-xs text-muted-foreground"> {linked}</span>
+                  )}
+                </div>
+              ) : (
+                <div className="text-muted-foreground">
+                  Not linked. Turning the switch on links or creates one.
+                </div>
+              )}
+            </div>
+            {!picking && (
+              <div className="flex shrink-0 gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={saving}
+                  onClick={() => setPicking(true)}
+                >
+                  <Link2 />
+                  {linked ? 'Change' : 'Link existing'}
+                </Button>
+                {linked && (
+                  <Button variant="ghost" size="sm" disabled={saving} onClick={unlink}>
+                    Unlink
+                  </Button>
                 )}
-                {!settings.website && (
-                  <span className="font-mono text-xs text-muted-foreground"> {linked}</span>
-                )}
-              </div>
-            ) : (
-              <div className="text-muted-foreground">
-                Not linked. Turning the switch on links or creates one.
               </div>
             )}
           </div>
-          {!picking && (
-            <div className="flex shrink-0 gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={saving}
-                onClick={() => setPicking(true)}
-              >
-                <Link2 />
-                {linked ? 'Change' : 'Link existing'}
-              </Button>
-              {linked && (
-                <Button variant="ghost" size="sm" disabled={saving} onClick={unlink}>
-                  Unlink
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+        )}
 
-      {picking && (
-        <WebsitePicker
-          projectId={projectId}
-          current={linked}
-          saving={saving}
-          onLink={link}
-          onCancel={() => setPicking(false)}
-        />
-      )}
+        {picking && (
+          <WebsitePicker
+            projectId={projectId}
+            current={linked}
+            saving={saving}
+            onLink={link}
+            onCancel={() => setPicking(false)}
+          />
+        )}
 
-      {doubleCounted && (
-        <Notice tone="warn">
-          The site also loads Umami from its own code, so every visit is counted twice. Remove the
-          Umami script from the app, or turn the switch off and let the app’s script do the work.
-        </Notice>
-      )}
-      {tracksItself && (
-        <Notice tone="info">
-          The site’s own code loads the tracker for this website, so the switch can stay off.
-        </Notice>
-      )}
-      {untracked && (
-        <Notice tone="info">
-          Nothing on the site records visits for this website yet. Turn the switch on to add the
-          tracker.
-        </Notice>
-      )}
+        {doubleCounted && (
+          <Notice tone="warn">
+            The site also loads Umami from its own code, so every visit is counted twice. Remove the
+            Umami script from the app, or turn the switch off and let the app’s script do the work.
+          </Notice>
+        )}
+        {tracksItself && (
+          <Notice tone="info">
+            The site’s own code loads the tracker for this website, so the switch can stay off.
+          </Notice>
+        )}
+        {untracked && (
+          <Notice tone="info">
+            Couldn’t find the Umami tracker for this website on the site’s home page or in its
+            scripts. If the site doesn’t load it some other way, turn the switch on to add it.
+          </Notice>
+        )}
 
-      {settings?.enabled && !settings.enforced && (
-        <Notice tone="warn">
-          The production web server adds the tracker. This development instance serves apps
-          directly, so nothing is recorded here.
-        </Notice>
-      )}
-
-      {linked && settings?.configured && (
-        <AnalyticsStatsView projectId={projectId} dashboardUrl={settings.dashboard_url} />
-      )}
-    </SettingsSection>
+        {settings?.enabled && !settings.enforced && (
+          <Notice tone="warn">
+            The production web server adds the tracker. This development instance serves apps
+            directly, so nothing is recorded here.
+          </Notice>
+        )}
+      </SettingsSection>
+    </div>
   );
 }
 
@@ -381,9 +391,11 @@ function WebsitePicker({
 
 function AnalyticsStatsView({
   projectId,
+  websiteName,
   dashboardUrl,
 }: {
   projectId: string;
+  websiteName: string | null;
   dashboardUrl: string | null;
 }) {
   const [range, setRange] = useState<AnalyticsRange>('7d');
@@ -415,65 +427,84 @@ function AnalyticsStatsView({
     : null;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <Panel>
+      <PanelHeader
+        title="Visitors"
+        description={websiteName ? `From “${websiteName}” in Umami` : 'From Umami'}
+        actions={
+          dashboardUrl && (
+            <Button asChild variant="outline" size="sm">
+              <a href={dashboardUrl} target="_blank" rel="noreferrer">
+                Open in Umami <ArrowUpRight />
+              </a>
+            </Button>
+          )
+        }
+      />
+      <PanelBody className="space-y-5">
         <FilterTabs label="Time range" value={range} onChange={setRange} options={RANGES} />
-        {dashboardUrl && (
-          <Button asChild variant="outline" size="sm">
-            <a href={dashboardUrl} target="_blank" rel="noreferrer">
-              Open in Umami <ArrowUpRight />
-            </a>
-          </Button>
+
+        {error && (
+          <p role="alert" className="text-[13px] text-destructive">
+            Couldn’t load numbers from Umami: {error}
+          </p>
         )}
-      </div>
 
-      {error && (
-        <p role="alert" className="text-[13px] text-destructive">
-          Couldn’t load numbers from Umami: {error}
-        </p>
-      )}
-
-      <dl
-        className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-4"
-        aria-busy={!stats && !error}
-      >
-        {(tiles ?? Array.from({ length: 4 }, (_, i) => ({ label: `loading-${i}`, value: '' }))).map(
-          (tile) => (
-            <div key={tile.label} className="bg-card px-3 py-2.5">
+        <dl
+          className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border lg:grid-cols-4"
+          aria-busy={!stats && !error}
+        >
+          {(
+            tiles ?? Array.from({ length: 4 }, (_, i) => ({ label: `loading-${i}`, value: '' }))
+          ).map((tile) => (
+            <div key={tile.label} className="bg-card px-4 py-3">
               {tiles ? (
                 <>
                   <dt className="text-xs text-muted-foreground">{tile.label}</dt>
-                  <dd className="mt-0.5 font-mono text-lg tabular-nums">{tile.value}</dd>
+                  <dd className="mt-1 font-mono text-2xl tabular-nums">{tile.value}</dd>
                 </>
               ) : (
-                <div className="h-11 animate-pulse rounded bg-surface-muted/50" />
+                <div className="h-14 animate-pulse rounded bg-surface-muted/50" />
               )}
             </div>
-          ),
-        )}
-      </dl>
+          ))}
+        </dl>
 
-      {stats && (
-        <div>
-          <h3 className="text-xs font-medium text-muted-foreground">Top pages</h3>
-          {stats.top_pages.length === 0 ? (
-            <p className="mt-1.5 text-[13px] text-muted-foreground">
-              No page views in this period yet. Visits show up within a minute.
-            </p>
-          ) : (
-            <ul className="mt-1.5 divide-y divide-border text-[13px]">
-              {stats.top_pages.map((page) => (
-                <li key={page.path} className="flex items-center justify-between gap-3 py-1.5">
-                  <span className="min-w-0 truncate font-mono">{page.path}</span>
-                  <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
-                    {number.format(page.views)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </div>
+        {stats && (
+          <div>
+            <h3 className="text-xs font-medium text-muted-foreground">Top pages</h3>
+            {stats.top_pages.length === 0 ? (
+              <p className="mt-1.5 text-[13px] text-muted-foreground">
+                No page views in this period yet. Visits show up within a minute.
+              </p>
+            ) : (
+              <ul className="mt-1.5 divide-y divide-border text-[13px]">
+                {stats.top_pages.map((page) => {
+                  const share = stats.top_pages[0].views
+                    ? (page.views / stats.top_pages[0].views) * 100
+                    : 0;
+                  return (
+                    <li
+                      key={page.path}
+                      className="relative flex items-center justify-between gap-3 py-2"
+                    >
+                      <span
+                        aria-hidden
+                        className="absolute inset-y-1 left-0 rounded bg-brand-500/10"
+                        style={{ width: `${share}%` }}
+                      />
+                      <span className="relative min-w-0 truncate pl-2 font-mono">{page.path}</span>
+                      <span className="relative shrink-0 pr-2 font-mono text-muted-foreground tabular-nums">
+                        {number.format(page.views)}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+      </PanelBody>
+    </Panel>
   );
 }

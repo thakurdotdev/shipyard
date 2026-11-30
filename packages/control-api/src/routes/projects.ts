@@ -64,7 +64,7 @@ export const projectsRoutes = new Elysia({ prefix: '/projects' })
     }
     if (!UmamiService.isConfigured()) {
       set.status = 400;
-      return { error: 'Connect Umami in Settings → Analytics first.' };
+      return { error: 'Connect Umami in Settings → Analytics (Umami) first.' };
     }
     try {
       return await AnalyticsService.linkExisting(ownerId);

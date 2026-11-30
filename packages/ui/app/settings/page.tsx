@@ -238,8 +238,8 @@ function LinkExistingWebsites() {
           )}
           {result.unmatched.length > 0 && (
             <p className="text-muted-foreground">
-              No match for {result.unmatched.join(', ')}. Link those from each project’s Settings →
-              Analytics, or turn the tracker on there to create a website.
+              No match for {result.unmatched.join(', ')}. Link those from each project’s Analytics
+              tab, or turn the tracker on there to create a website.
             </p>
           )}
           {result.linked.length === 0 && result.unmatched.length === 0 && (
@@ -510,7 +510,7 @@ function SettingsContent() {
 
       <Section
         title="Analytics (Umami)"
-        description="Optional. Connect your self-hosted Umami to turn on visitor analytics for any project from its Settings tab. ShipYard creates the website in Umami and adds the tracker to the site’s pages, with no code changes."
+        description="Optional. Connect your self-hosted Umami to turn on visitor analytics for any project from its Analytics tab. ShipYard creates the website in Umami and adds the tracker to the site’s pages, with no code changes."
         action={
           <Badge variant={data.analytics.umami_ready ? 'secondary' : 'outline'}>
             {data.analytics.umami_ready ? 'Connected' : 'Not connected'}

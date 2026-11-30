@@ -156,7 +156,7 @@ export default function ImportPage() {
       });
       if (project.analytics_error) {
         toast.warning('Analytics could not be turned on', {
-          description: `${project.analytics_error} Try again from the project's Settings tab.`,
+          description: `${project.analytics_error} Try again from the project's Analytics tab.`,
         });
       }
 
