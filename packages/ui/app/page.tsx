@@ -22,6 +22,7 @@ import { getProjectStatus } from '@/lib/project-status';
 import { projectProcess, useProcessList, useProjects } from '@/lib/queries';
 import type { Project } from '@/lib/types';
 import { useUrlState } from '@/lib/use-url-state';
+import { usePageTitle } from '@/lib/use-page-title';
 
 const FILTERS = ['all', 'live', 'deploying', 'issues', 'idle'] as const;
 type Filter = (typeof FILTERS)[number];
@@ -47,6 +48,7 @@ function lastActivity(project: Project): number {
 }
 
 export default function ProjectsPage() {
+  usePageTitle('Projects');
   const router = useRouter();
   const projectsQuery = useProjects();
   // Failing to reach PM0 only hides runtime figures; it never blocks the list.
@@ -125,7 +127,7 @@ export default function ProjectsPage() {
         <Panel className="mt-6">
           <EmptyState
             title="Couldn't load your projects"
-            description="The Shipyard API didn't answer. This page keeps retrying in the background."
+            description="The ShipYard API didn't answer. This page keeps retrying in the background."
             action={
               <Button variant="outline" size="sm" onClick={() => void projectsQuery.refresh()}>
                 Try again

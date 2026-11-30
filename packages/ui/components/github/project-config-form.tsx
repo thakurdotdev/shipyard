@@ -471,7 +471,7 @@ export function ProjectConfigForm({
           <Section
             icon={Sparkles}
             title="Framework"
-            description="Sets how Shipyard installs, builds and starts your app."
+            description="Sets how ShipYard installs, builds and starts your app."
             aside={
               detectedAppType ? (
                 <Badge variant="brand" title={detectionReason}>

@@ -15,7 +15,7 @@ export const PROJECT_TABS = [
 ] as const;
 export type ProjectTab = (typeof PROJECT_TABS)[number];
 
-const LABELS: Record<ProjectTab, string> = {
+export const TAB_LABELS: Record<ProjectTab, string> = {
   overview: 'Overview',
   deployments: 'Deployments',
   logs: 'Logs',
@@ -73,7 +73,7 @@ export function ProjectTabs({
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >
-              {LABELS[tab]}
+              {TAB_LABELS[tab]}
               {tab === 'deployments' && buildCount > 0 && (
                 <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                   {buildCount}

@@ -18,7 +18,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Shipyard',
+  title: 'ShipYard',
   description: 'Manage application builds, deployments, and runtime services.',
   applicationName: 'ShipYard',
   manifest: '/manifest.json',

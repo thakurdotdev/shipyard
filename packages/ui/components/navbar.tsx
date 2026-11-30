@@ -45,7 +45,7 @@ export function Navbar() {
             className="flex shrink-0 items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Image src="/logo.png" alt="" width={28} height={28} className="rounded-md" />
-            <span className="text-[15px] font-semibold tracking-tight">Shipyard</span>
+            <span className="text-[15px] font-semibold tracking-tight">ShipYard</span>
           </Link>
 
           {/* Phones use the bottom tab bar instead (MobileTabBar). */}

@@ -10,8 +10,10 @@ import { Github } from '@/components/icons';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
+import { usePageTitle } from '@/lib/use-page-title';
 
 function SetupContent() {
+  usePageTitle('Setup');
   const params = useSearchParams();
   const connected = params.get('github') === 'connected';
   const returnedError = params.get('error');

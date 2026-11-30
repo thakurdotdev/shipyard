@@ -14,6 +14,7 @@ import { Github } from '@/components/icons';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { usePageTitle } from '@/lib/use-page-title';
 
 type Drafts = Partial<Record<SettingKey, string>>;
 
@@ -252,6 +253,7 @@ function LinkExistingWebsites() {
 }
 
 function SettingsContent() {
+  usePageTitle('Settings');
   const params = useSearchParams();
   const [data, setData] = useState<PlatformSettings | null>(null);
   const [drafts, setDrafts] = useState<Drafts>({});

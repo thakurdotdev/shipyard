@@ -6,8 +6,10 @@ import { Button } from '@/components/ui/button';
 import { ArrowLeft, ArrowRight, Globe } from 'lucide-react';
 import { Github } from '@/components/icons';
 import { ManualProjectForm } from '@/components/manual-project-form';
+import { usePageTitle } from '@/lib/use-page-title';
 
 export default function NewProject() {
+  usePageTitle('New project');
   const router = useRouter();
   const [mode, setMode] = useState<'select' | 'manual'>('select');
 
