@@ -1,4 +1,7 @@
-import { API_URL } from '@/lib/api-url';
+import { request as call, type RequestOptions } from '@/lib/http';
+
+const request = <T>(path: string, init?: RequestOptions) =>
+  call<T>(path, 'The ShipYard server could not complete the request', init);
 
 export interface SetupStatus {
   github_login_ready: boolean;
@@ -61,18 +64,6 @@ export interface PlatformSettings {
   };
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    credentials: 'include',
-    cache: 'no-store',
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || data.message || `Request failed (${res.status})`);
-  return data as T;
-}
-
 /**
  * Send the browser to GitHub with the App manifest. GitHub only accepts the manifest as a
  * form POST, so a hidden form is built and submitted.
@@ -97,7 +88,7 @@ export const platformApi = {
   async createGitHubApp(options: { token?: string; organization?: string } = {}) {
     const { action_url, manifest } = await request<{ action_url: string; manifest: string }>(
       '/setup/github/manifest',
-      { method: 'POST', body: JSON.stringify(options) },
+      { method: 'POST', json: options },
     );
     submitManifest(action_url, manifest);
   },
@@ -106,5 +97,5 @@ export const platformApi = {
 
   /** Save values; `null` or '' removes the dashboard value (falls back to .env). */
   saveSettings: (updates: Partial<Record<SettingKey, string | null>>) =>
-    request<PlatformSettings>('/settings', { method: 'PUT', body: JSON.stringify(updates) }),
+    request<PlatformSettings>('/settings', { method: 'PUT', json: updates }),
 };

@@ -1,4 +1,5 @@
 import { API_URL } from '@/lib/api-url';
+import { request } from '@/lib/http';
 
 /** How the Control API addresses a process: `apps:3` for the apps daemon, `3` otherwise. */
 export function processTarget(p: Pick<PM0Process, 'pm_id' | 'target'>): string {
@@ -77,132 +78,64 @@ export interface PM0SaveResult {
   saved_count: number;
 }
 
-export const pm0Api = {
-  async getHealth(): Promise<PM0Health> {
-    const res = await fetch(`${API_URL}/pm0/health`, { credentials: 'include' });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: 'PM0 daemon unreachable' }));
-      throw new Error(err.error || 'Failed to fetch PM0 health');
-    }
-    return res.json();
-  },
+const target = encodeURIComponent;
 
-  async getProcesses(): Promise<PM0Process[]> {
-    const res = await fetch(`${API_URL}/pm0/processes`, { credentials: 'include' });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: 'Failed to fetch processes' }));
-      throw new Error(err.error || 'Failed to fetch processes');
-    }
-    return res.json();
-  },
+export const pm0Api = {
+  getHealth: () => request<PM0Health>('/pm0/health', 'Failed to fetch PM0 health'),
+
+  getProcesses: () => request<PM0Process[]>('/pm0/processes', 'Failed to fetch processes'),
 
   async getProcessesWithSystem(): Promise<PM0ProcessListResponse> {
-    const res = await fetch(`${API_URL}/pm0/processes?system=true`, {
-      credentials: 'include',
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: 'Failed to fetch processes' }));
-      throw new Error(err.error || 'Failed to fetch processes');
-    }
-    const data = await res.json();
-    if (Array.isArray(data)) {
-      return { processes: data, system: null };
-    }
-    return {
-      processes: data.processes ?? [],
-      system: data.system ?? null,
-    };
+    const data = await request<PM0Process[] | Partial<PM0ProcessListResponse>>(
+      '/pm0/processes?system=true',
+      'Failed to fetch processes',
+    );
+    // Older Control APIs answered with the bare list.
+    if (Array.isArray(data)) return { processes: data, system: null };
+    return { processes: data.processes ?? [], system: data.system ?? null };
   },
 
-  async getProcess(target: string): Promise<PM0Process> {
-    const res = await fetch(`${API_URL}/pm0/processes/${encodeURIComponent(target)}`, {
-      credentials: 'include',
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: 'Process not found' }));
-      throw new Error(err.error || 'Failed to fetch process');
-    }
-    return res.json();
-  },
+  getProcess: (name: string) =>
+    request<PM0Process>(`/pm0/processes/${target(name)}`, 'Failed to fetch process'),
 
-  async stopProcess(target: string): Promise<PM0ActionResult> {
-    const res = await fetch(`${API_URL}/pm0/processes/${encodeURIComponent(target)}/stop`, {
+  stopProcess: (name: string) =>
+    request<PM0ActionResult>(`/pm0/processes/${target(name)}/stop`, 'Failed to stop process', {
       method: 'POST',
-      credentials: 'include',
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: 'Failed to stop process' }));
-      throw new Error(err.error || 'Failed to stop process');
-    }
-    return res.json();
-  },
+    }),
 
-  async restartProcess(target: string): Promise<PM0ActionResult> {
-    const res = await fetch(`${API_URL}/pm0/processes/${encodeURIComponent(target)}/restart`, {
+  restartProcess: (name: string) =>
+    request<PM0ActionResult>(
+      `/pm0/processes/${target(name)}/restart`,
+      'Failed to restart process',
+      { method: 'POST' },
+    ),
+
+  reloadProcess: (name: string) =>
+    request<PM0ActionResult>(`/pm0/processes/${target(name)}/reload`, 'Failed to reload process', {
       method: 'POST',
-      credentials: 'include',
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: 'Failed to restart process' }));
-      throw new Error(err.error || 'Failed to restart process');
-    }
-    return res.json();
-  },
+    }),
 
-  async reloadProcess(target: string): Promise<PM0ActionResult> {
-    const res = await fetch(`${API_URL}/pm0/processes/${encodeURIComponent(target)}/reload`, {
-      method: 'POST',
-      credentials: 'include',
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: 'Failed to reload process' }));
-      throw new Error(err.error || 'Failed to reload process');
-    }
-    return res.json();
-  },
-
-  async deleteProcess(target: string): Promise<PM0ActionResult> {
-    const res = await fetch(`${API_URL}/pm0/processes/${encodeURIComponent(target)}`, {
+  deleteProcess: (name: string) =>
+    request<PM0ActionResult>(`/pm0/processes/${target(name)}`, 'Failed to delete process', {
       method: 'DELETE',
-      credentials: 'include',
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: 'Failed to delete process' }));
-      throw new Error(err.error || 'Failed to delete process');
-    }
-    return res.json();
-  },
+    }),
 
-  async saveDump(): Promise<PM0SaveResult> {
-    const res = await fetch(`${API_URL}/pm0/daemon/save`, {
-      method: 'POST',
-      credentials: 'include',
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: 'Failed to save dump' }));
-      throw new Error(err.error || 'Failed to save dump');
-    }
-    return res.json();
-  },
+  saveDump: () =>
+    request<PM0SaveResult>('/pm0/daemon/save', 'Failed to save dump', { method: 'POST' }),
 
-  async clearLogs(target: string): Promise<PM0ClearLogsResult> {
-    const res = await fetch(`${API_URL}/pm0/processes/${encodeURIComponent(target)}/logs/clear`, {
-      method: 'POST',
-      credentials: 'include',
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: 'Failed to clear logs' }));
-      throw new Error(err.error || 'Failed to clear logs');
-    }
-    return res.json();
-  },
+  clearLogs: (name: string) =>
+    request<PM0ClearLogsResult>(
+      `/pm0/processes/${target(name)}/logs/clear`,
+      'Failed to clear logs',
+      { method: 'POST' },
+    ),
 
   /** Returns the SSE EventSource URL for process logs */
-  getLogsUrl(target: string, options?: { lines?: number; follow?: boolean; stderr?: boolean }) {
+  getLogsUrl(name: string, options?: { lines?: number; follow?: boolean; stderr?: boolean }) {
     const qs = new URLSearchParams();
     if (options?.lines !== undefined) qs.set('lines', String(options.lines));
     if (options?.follow !== undefined) qs.set('follow', String(options.follow));
     if (options?.stderr !== undefined) qs.set('stderr', String(options.stderr));
-    return `${API_URL}/pm0/processes/${encodeURIComponent(target)}/logs?${qs.toString()}`;
+    return `${API_URL}/pm0/processes/${target(name)}/logs?${qs.toString()}`;
   },
 };
