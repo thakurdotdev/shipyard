@@ -1,0 +1,194 @@
+import { afterAll, beforeEach, describe, expect, it } from 'bun:test';
+
+process.env.DATABASE_URL ||= 'postgres://localhost:5432/unused';
+
+const { normalizeSetting, SettingsService } = await import('./settings-service');
+const { UmamiService } = await import('./umami-service');
+
+const WEBSITE = '3f1c2a5e-9b7d-4c1e-8f2a-6d5b4c3a2b1c';
+
+/** A stand-in Umami speaking the v2 or v3 API, with tokens that can be expired on demand. */
+const state = {
+  version: 3 as 2 | 3,
+  logins: 0,
+  validToken: '',
+  websites: new Set<string>([WEBSITE]),
+  created: [] as { name: string; domain: string }[],
+};
+const umami = Bun.serve({
+  port: 0,
+  async fetch(req) {
+    const url = new URL(req.url);
+    if (url.pathname === '/api/auth/login') {
+      const body = (await req.json()) as { username: string; password: string };
+      if (body.username !== 'admin' || body.password !== 'secret') {
+        return Response.json({ error: 'Incorrect username and/or password.' }, { status: 401 });
+      }
+      state.logins++;
+      state.validToken = `token-${state.logins}`;
+      return Response.json({ token: state.validToken, user: { id: 'u1' } });
+    }
+    if (req.headers.get('authorization') !== `Bearer ${state.validToken}`) {
+      return new Response('Unauthorized', { status: 401 });
+    }
+    if (url.pathname === '/api/websites' && req.method === 'POST') {
+      const body = (await req.json()) as { name: string; domain: string };
+      state.created.push(body);
+      const id = crypto.randomUUID();
+      state.websites.add(id);
+      return Response.json({ id, ...body });
+    }
+    const match = url.pathname.match(/^\/api\/websites\/([^/]+)(\/\w+)?$/);
+    if (!match) return new Response('not found', { status: 404 });
+    // Umami answers 401, not 404, for a website the account can't see.
+    if (!state.websites.has(match[1])) return new Response('Unauthorized', { status: 401 });
+    if (!match[2]) return Response.json({ id: match[1] });
+    if (match[2] === '/stats') {
+      return Response.json(
+        state.version === 2
+          ? {
+              pageviews: { value: 120, prev: 100 },
+              visitors: { value: 40, prev: 30 },
+              visits: { value: 50, prev: 45 },
+              bounces: { value: 20, prev: 10 },
+              totaltime: { value: 3000, prev: 2000 },
+            }
+          : {
+              pageviews: 120,
+              visitors: 40,
+              visits: 50,
+              bounces: 20,
+              totaltime: 3000,
+              comparison: { pageviews: 100 },
+            },
+      );
+    }
+    if (match[2] === '/metrics') {
+      const type = url.searchParams.get('type');
+      // v2 knows `url`, v3 renamed it to `path`.
+      if ((state.version === 2 ? 'url' : 'path') !== type) {
+        return Response.json({ error: 'Invalid type' }, { status: 400 });
+      }
+      return Response.json([
+        { x: '/', y: 80 },
+        { x: '/pricing', y: 40 },
+      ]);
+    }
+    return new Response('not found', { status: 404 });
+  },
+});
+
+afterAll(() => {
+  umami.stop(true);
+  SettingsService._setForTests({});
+});
+
+beforeEach(() => {
+  state.version = 3;
+  state.logins = 0;
+  state.validToken = '';
+  state.created = [];
+  UmamiService.resetSession();
+  SettingsService._setForTests({
+    umami_url: `http://127.0.0.1:${umami.port}`,
+    umami_username: 'admin',
+    umami_password: 'secret',
+  });
+});
+
+describe('Umami settings', () => {
+  it('requires an https address and trims trailing slashes', () => {
+    expect(normalizeSetting('umami_url', 'https://umami.example.com/')).toBe(
+      'https://umami.example.com',
+    );
+    expect(normalizeSetting('umami_url', 'https://example.com/umami')).toBe(
+      'https://example.com/umami',
+    );
+    expect(() => normalizeSetting('umami_url', 'http://umami.example.com')).toThrow();
+    expect(() => normalizeSetting('umami_url', "https://umami.example.com/'x")).toThrow();
+    expect(() => normalizeSetting('umami_url', 'https://umami.example.com/$host')).toThrow();
+  });
+
+  it('accepts custom tracker script names', () => {
+    expect(normalizeSetting('umami_script_name', '/stats.js')).toBe('stats.js');
+    expect(normalizeSetting('umami_script_name', 'a/b-c_d')).toBe('a/b-c_d');
+    expect(() => normalizeSetting('umami_script_name', 'x.js?y=1')).toThrow();
+  });
+
+  it('builds the tracker URL from the address and the script name', () => {
+    SettingsService._setForTests({
+      umami_url: 'https://umami.example.com',
+      umami_username: 'admin',
+      umami_password: 'secret',
+    });
+    expect(UmamiService.scriptSrc()).toBe('https://umami.example.com/script.js');
+    SettingsService._setForTests({
+      umami_url: 'https://umami.example.com',
+      umami_username: 'admin',
+      umami_password: 'secret',
+      umami_script_name: 'stats.js',
+    });
+    expect(UmamiService.scriptSrc()).toBe('https://umami.example.com/stats.js');
+    SettingsService._setForTests({ umami_url: 'https://umami.example.com' });
+    expect(UmamiService.scriptSrc()).toBeNull();
+  });
+});
+
+describe('UmamiService', () => {
+  it('signs in once and reuses the session', async () => {
+    expect(await UmamiService.websiteExists(WEBSITE)).toBe(true);
+    expect(await UmamiService.websiteExists(WEBSITE)).toBe(true);
+    expect(state.logins).toBe(1);
+  });
+
+  it('signs in again when the session expires', async () => {
+    await UmamiService.websiteExists(WEBSITE);
+    state.validToken = 'rotated';
+    expect(await UmamiService.websiteExists(WEBSITE)).toBe(true);
+    expect(state.logins).toBe(2);
+  });
+
+  it('reports wrong credentials clearly', async () => {
+    SettingsService._setForTests({
+      umami_url: `http://127.0.0.1:${umami.port}`,
+      umami_username: 'admin',
+      umami_password: 'wrong',
+    });
+    await expect(UmamiService.createWebsite('x', 'x.example.com')).rejects.toThrow(
+      'rejected the username or password',
+    );
+  });
+
+  it('creates websites and spots deleted ones', async () => {
+    const id = await UmamiService.createWebsite('Shop', 'shop.example.com');
+    expect(state.created).toEqual([{ name: 'Shop', domain: 'shop.example.com' }]);
+    expect(await UmamiService.websiteExists(id)).toBe(true);
+    expect(await UmamiService.websiteExists(crypto.randomUUID())).toBe(false);
+  });
+
+  for (const version of [2, 3] as const) {
+    it(`reads stats and top pages from Umami v${version}`, async () => {
+      state.version = version;
+      expect(await UmamiService.stats(WEBSITE, 0, 1)).toEqual({
+        pageviews: 120,
+        visitors: 40,
+        visits: 50,
+        bounces: 20,
+        totaltime: 3000,
+      });
+      expect(await UmamiService.topPages(WEBSITE, 0, 1)).toEqual([
+        { path: '/', views: 80 },
+        { path: '/pricing', views: 40 },
+      ]);
+    });
+  }
+
+  it('explains an unreachable server', async () => {
+    SettingsService._setForTests({
+      umami_url: 'http://127.0.0.1:1',
+      umami_username: 'admin',
+      umami_password: 'secret',
+    });
+    await expect(UmamiService.websiteExists(WEBSITE)).rejects.toThrow('Could not reach Umami');
+  });
+});

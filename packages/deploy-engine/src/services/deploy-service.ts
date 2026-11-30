@@ -10,6 +10,7 @@ import {
 } from '../config/framework-config';
 import { LogService } from './log-service';
 import { NginxService } from './nginx-service';
+import { injectAnalytics, type SiteAnalytics } from './site-analytics';
 import { DockerService } from './docker';
 import { PM0Service } from './pm0';
 import { isWorkspaceRoot } from '../utils/workspace';
@@ -125,6 +126,8 @@ export const DeployService = {
     preDeployCommand?: string | null,
     /** Redirect-only hostnames for a custom domain (www.<domain>). */
     aliases?: string[],
+    /** Umami tracker for the site's pages; null turns it off, undefined keeps the live one. */
+    analytics?: SiteAnalytics | null,
   ) {
     const paths = this.getPaths(projectId, buildId);
     // Vite is always static; anything else needs a port unless its build turns out static.
@@ -233,7 +236,7 @@ export const DeployService = {
       await LogService.step(buildId, 'Configuring domain routing');
       await LogService.detail(buildId, `Subdomain: ${subdomain}`);
       try {
-        await retry(() => NginxService.createConfig(subdomain, port, gated, aliases), {
+        await retry(() => NginxService.createConfig(subdomain, port, gated, aliases, analytics), {
           name: `nginx config ${subdomain}`,
           timeoutMs: 6000,
         });
@@ -255,6 +258,8 @@ export const DeployService = {
           : 'Serving Vite build as static files with Nginx',
       );
       await LogService.detail(buildId, `Static root: ${staticDir}`);
+      // Resolved here as well: the readiness check expects the page as nginx will serve it.
+      const tracker = NginxService.resolveAnalytics(subdomain, analytics);
       await NginxService.createStaticDomainConfig(
         subdomain,
         staticDir,
@@ -264,7 +269,7 @@ export const DeployService = {
             443,
             buildId,
             true,
-            await Bun.file(join(staticDir, 'index.html')).text(),
+            injectAnalytics(await Bun.file(join(staticDir, 'index.html')).text(), tracker),
             15000,
             NginxService.domainForSubdomain(subdomain),
           );
@@ -272,6 +277,7 @@ export const DeployService = {
         gated,
         staticSite.kind,
         aliases,
+        tracker,
       );
       domainConfigured = true;
       await LogService.success(buildId, 'Static domain configured and responding');

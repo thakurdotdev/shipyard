@@ -41,6 +41,7 @@ import type { Project } from '@/lib/types';
 import { setQueryData } from '@/lib/use-query';
 import { cn } from '@/lib/utils';
 import { AccessProtectionCard } from './access-protection-card';
+import { AnalyticsCard } from './analytics-card';
 import { DomainSettingsCard } from './domain-settings-card';
 
 interface SettingsTabProps {
@@ -66,6 +67,7 @@ export function SettingsTab({
     { id: 'git', label: 'Git' },
     { id: 'domain', label: 'Domain' },
     { id: 'access', label: 'Access' },
+    { id: 'analytics', label: 'Analytics' },
     { id: 'builds', label: 'Build history' },
     { id: 'danger', label: 'Danger zone' },
   ];
@@ -123,6 +125,15 @@ export function SettingsTab({
         <AccessProtectionCard
           projectId={project.id}
           onProtectionChange={(enabled) => applyUpdate({ access_protected: enabled })}
+        />
+        <AnalyticsCard
+          projectId={project.id}
+          onAnalyticsChange={(settings) =>
+            applyUpdate({
+              analytics_enabled: settings.enabled,
+              umami_website_id: settings.website_id,
+            })
+          }
         />
         <RetentionSection project={project} onSaved={applyUpdate} />
         <DangerSection

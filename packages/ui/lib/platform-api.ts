@@ -25,7 +25,11 @@ export type SettingKey =
   | 'build_concurrency'
   | 'certbot_email'
   | 'port_range_start'
-  | 'port_range_end';
+  | 'port_range_end'
+  | 'umami_url'
+  | 'umami_username'
+  | 'umami_password'
+  | 'umami_script_name';
 
 export interface SettingView {
   configured: boolean;
@@ -42,6 +46,12 @@ export interface PlatformSettings {
     /** Whether Docker works for the Deploy Engine; null when it could not be asked. */
     docker_available: boolean | null;
     max_build_concurrency: number;
+  };
+  analytics: {
+    /** Umami address, username and password are all set (and were accepted by Umami). */
+    umami_ready: boolean;
+    /** The tracker sites load, e.g. https://umami.example.com/script.js */
+    script_url: string | null;
   };
   github: {
     login_ready: boolean;

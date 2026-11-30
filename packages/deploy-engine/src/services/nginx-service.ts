@@ -2,6 +2,13 @@ import { config } from '@shipyard/config';
 import { existsSync, readdirSync, readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { staticSiteLocations, type StaticSiteKind } from './static-site';
+import {
+  analyticsOff,
+  analyticsProxyHeaders,
+  analyticsServerDirectives,
+  parseSiteAnalytics,
+  type SiteAnalytics,
+} from './site-analytics';
 
 const CERTBOT_WEBROOT = process.env.CERTBOT_WEBROOT || '/var/www/certbot';
 
@@ -24,6 +31,8 @@ const GATE_MARKER = '# shipyard-gate: on';
 const PAGES_MARKER = '# shipyard-static-kind: pages';
 /** Extra hostnames (e.g. www.example.com) that redirect to the site's own domain. */
 const REDIRECTS_MARKER = '# shipyard-redirects: ';
+/** Umami tracker the site's HTML pages get (see site-analytics.ts). */
+const ANALYTICS_MARKER = '# shipyard-analytics: ';
 
 const HOSTNAME = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
@@ -178,7 +187,7 @@ function gateUpstreamTarget(domain: string): { block: string; url: string } {
  * rejects it from the visitor's cookie; rejected visitors get the login page at their own URL.
  * The gate's own routes and the ACME challenge are exempt.
  */
-function gateDirectives(domain: string): string {
+function gateDirectives(domain: string, analytics: SiteAnalytics | null = null): string {
   const upstream = gateUpstreamTarget(domain).url;
   return `
     # Password gate (managed by ShipYard)
@@ -200,6 +209,7 @@ function gateDirectives(domain: string): string {
 
     location ^~ ${GATE_PATH}/ {
         auth_request off;
+        ${analyticsOff(analytics)}
         client_max_body_size 4k;
         proxy_pass ${upstream}/gate/;
         proxy_http_version 1.1;
@@ -224,12 +234,14 @@ function configHeader(
   gated: boolean,
   kind: StaticSiteKind = 'spa',
   aliases: string[] = [],
+  analytics: SiteAnalytics | null = null,
 ): string {
   return [
     root ? `# shipyard-static-root: ${JSON.stringify(root)}` : null,
     root && kind === 'pages' ? PAGES_MARKER : null,
     aliases.length ? `${REDIRECTS_MARKER}${JSON.stringify(aliases)}` : null,
     gated ? GATE_MARKER : null,
+    analytics ? `${ANALYTICS_MARKER}${JSON.stringify(analytics)}` : null,
   ]
     .filter(Boolean)
     .join('\n');
@@ -241,10 +253,14 @@ function validateStaticRoot(root: string) {
   }
 }
 
-function staticDomainLocations(root: string | null, kind: StaticSiteKind = 'spa'): string {
+function staticDomainLocations(
+  root: string | null,
+  kind: StaticSiteKind = 'spa',
+  analytics: SiteAnalytics | null = null,
+): string {
   if (!root) return 'location / { return 503; }';
   validateStaticRoot(root);
-  if (kind === 'pages') return pageDomainLocations(root);
+  if (kind === 'pages') return pageDomainLocations(root, analytics);
   return `
     root "${root}";
 ${staticSiteLocations('spa')}
@@ -253,10 +269,12 @@ ${staticSiteLocations('spa')}
     }
 
     location = /__shipyard_preview/ {
+        ${analyticsOff(analytics)}
         rewrite ^ /__shipyard_preview_shell last;
     }
 
     location ^~ /__shipyard_preview/ {
+        ${analyticsOff(analytics)}
         rewrite ^/__shipyard_preview/(.*)$ /$1 break;
         try_files $uri @shipyard_preview_fallback;
         add_header Cache-Control "no-cache" always;
@@ -271,6 +289,7 @@ ${staticSiteLocations('spa')}
 
     location = /__shipyard_preview_shell {
         internal;
+        ${analyticsOff(analytics)}
         try_files /index.html =404;
         default_type text/html;
         add_header Cache-Control "no-cache" always;
@@ -280,7 +299,7 @@ ${staticSiteLocations('spa')}
 }
 
 /** A Next.js export: real 404s, and the preview resolves pages like the public site. */
-function pageDomainLocations(root: string): string {
+function pageDomainLocations(root: string, analytics: SiteAnalytics | null): string {
   return `
     root "${root}";
 ${staticSiteLocations('pages')}
@@ -289,6 +308,7 @@ ${staticSiteLocations('pages')}
     }
 
     location ^~ /__shipyard_preview/ {
+        ${analyticsOff(analytics)}
         rewrite ^/__shipyard_preview/(.*)$ /$1 break;
         try_files $uri.html $uri/index.html $uri =404;
         add_header Cache-Control "no-cache" always;
@@ -494,18 +514,40 @@ export const NginxService = {
     return existsSync(path) && /^# shipyard-gate: on$/m.test(readFileSync(path, 'utf8'));
   },
 
+  /** The analytics tracker recorded in the live config, or null when there is none. */
+  getAnalytics(sub: string): SiteAnalytics | null {
+    const path = this.siteConfigPaths(sub).available;
+    if (!existsSync(path)) return null;
+    const line = readFileSync(path, 'utf8')
+      .split('\n')
+      .find((l) => l.startsWith(ANALYTICS_MARKER));
+    if (!line) return null;
+    try {
+      return parseSiteAnalytics(JSON.parse(line.slice(ANALYTICS_MARKER.length)));
+    } catch {
+      return null;
+    }
+  },
+
+  /** `analytics` as given, or what the live config has when the caller didn't say. */
+  resolveAnalytics(sub: string, analytics: SiteAnalytics | null | undefined) {
+    return analytics === undefined ? this.getAnalytics(sub) : analytics;
+  },
+
   generateStaticDomainConfig(
     sub: string,
     root: string | null,
     gate?: boolean,
     kind?: StaticSiteKind,
     aliases?: string[],
+    analytics?: SiteAnalytics | null,
   ): string {
     const domain = this.domainForSubdomain(sub);
     const gated = gate ?? this.getGate(sub);
     const siteKind = kind ?? this.getStaticKind(sub);
     const redirects = this.normalizeAliases(sub, aliases) ?? this.getAliases(sub);
-    return `${configHeader(root, gated, siteKind, redirects)}
+    const tracker = this.resolveAnalytics(sub, analytics);
+    return `${configHeader(root, gated, siteKind, redirects, tracker)}
 ${gated ? `${gateUpstreamTarget(domain).block}\n` : ''}${httpRedirectServer(domain, redirects)}
 
 server {
@@ -514,7 +556,7 @@ server {
     ${siteGuardInclude()}
     ${sslLines(domain)}
     ${acmeLocation(gated)}
-${gated ? gateDirectives(domain) : ''}${staticDomainLocations(root, siteKind)}
+${analyticsServerDirectives(tracker)}${gated ? gateDirectives(domain, tracker) : ''}${staticDomainLocations(root, siteKind, tracker)}
 }
 ${aliasRedirectServer(domain, redirects)}`;
   },
@@ -526,10 +568,11 @@ ${aliasRedirectServer(domain, redirects)}`;
     gated?: boolean,
     kind: StaticSiteKind = 'spa',
     aliases?: string[],
+    analytics?: SiteAnalytics | null,
   ) {
     await this.applyDomainConfig(
       sub,
-      this.generateStaticDomainConfig(sub, root, gated, kind, aliases),
+      this.generateStaticDomainConfig(sub, root, gated, kind, aliases, analytics),
       verify,
     );
   },
@@ -574,9 +617,16 @@ ${aliasRedirectServer(domain, redirects)}`;
    * Generate nginx config with per-domain SSL certificate paths.
    * Uses the domain's own Let's Encrypt cert instead of a wildcard cert.
    */
-  generateConfig(sub: string, port: number | null, gate?: boolean, aliases?: string[]) {
+  generateConfig(
+    sub: string,
+    port: number | null,
+    gate?: boolean,
+    aliases?: string[],
+    analytics?: SiteAnalytics | null,
+  ) {
     const gated = gate ?? this.getGate(sub);
     const redirects = this.normalizeAliases(sub, aliases) ?? this.getAliases(sub);
+    const tracker = this.resolveAnalytics(sub, analytics);
     if (port === null) {
       return this.generateStaticDomainConfig(
         sub,
@@ -584,10 +634,11 @@ ${aliasRedirectServer(domain, redirects)}`;
         gated,
         undefined,
         redirects,
+        tracker,
       );
     }
     const fullDomain = this.domainForSubdomain(sub);
-    return `${configHeader(null, gated, 'spa', redirects)}
+    return `${configHeader(null, gated, 'spa', redirects, tracker)}
 ${appUpstream(fullDomain, port)}${gated ? `${gateUpstreamTarget(fullDomain).block}\n` : ''}
 ${httpRedirectServer(fullDomain, redirects)}
 
@@ -604,7 +655,7 @@ server {
     ssl_ciphers HIGH:!aNULL:!MD5;
 
     ${CONNECTION_HEADER_VALUE}
-${gated ? gateDirectives(fullDomain) : ''}
+${analyticsServerDirectives(tracker)}${gated ? gateDirectives(fullDomain, tracker) : ''}
     # The isolated preview route can be embedded only by the ShipYard dashboard.
     # Keep these header changes scoped here; the public application route below
     # preserves the app's own framing policy.
@@ -613,6 +664,7 @@ ${gated ? gateDirectives(fullDomain) : ''}
     }
 
     location ^~ /__shipyard_preview/ {
+        ${analyticsOff(tracker)}
         proxy_pass http://shipyard_app_${siteId(fullDomain)}/;
         ${appProxyHeaders()}
 
@@ -626,6 +678,7 @@ ${gated ? gateDirectives(fullDomain) : ''}
     location / {
         proxy_pass http://shipyard_app_${siteId(fullDomain)};
         ${appProxyHeaders()}
+        ${analyticsProxyHeaders(tracker)}
 
         ${APP_PROXY_TIMEOUTS}
     }
@@ -638,16 +691,24 @@ ${aliasRedirectServer(fullDomain, redirects)}`;
    * Used BEFORE SSL cert is issued — only serves ACME challenge + proxy.
    * This allows certbot webroot validation to work.
    */
-  generateHttpOnlyConfig(sub: string, port: number | null, gate?: boolean, aliases?: string[]) {
+  generateHttpOnlyConfig(
+    sub: string,
+    port: number | null,
+    gate?: boolean,
+    aliases?: string[],
+    analytics?: SiteAnalytics | null,
+  ) {
     const gated = gate ?? this.getGate(sub);
     const fullDomain = this.domainForSubdomain(sub);
     const redirects = this.normalizeAliases(sub, aliases) ?? this.getAliases(sub);
+    // Kept in the header so the HTTPS config that replaces this one carries it on.
+    const tracker = this.resolveAnalytics(sub, analytics);
     // Certificates for the redirect names are validated over this same listener.
     const names = [fullDomain, ...redirects].join(' ');
     // The login page needs HTTPS (its cookie is Secure), so until the certificate exists a
     // protected site serves nothing but the ACME challenge rather than its content.
     if (gated) {
-      return `${configHeader(port === null ? this.getStaticRoot(sub) : null, true, this.getStaticKind(sub), redirects)}
+      return `${configHeader(port === null ? this.getStaticRoot(sub) : null, true, this.getStaticKind(sub), redirects, tracker)}
 server {
     listen 80;
     server_name ${names};
@@ -659,23 +720,23 @@ server {
     if (port === null) {
       const root = this.getStaticRoot(sub);
       const kind = this.getStaticKind(sub);
-      return `${configHeader(root, false, kind, redirects)}
+      return `${configHeader(root, false, kind, redirects, tracker)}
 server {
     listen 80;
     server_name ${names};
     ${acmeLocation(false)}
-${staticDomainLocations(root, kind)}
+${analyticsServerDirectives(tracker)}${staticDomainLocations(root, kind, tracker)}
 }
 `;
     }
-    return `${configHeader(null, false, 'spa', redirects)}
+    return `${configHeader(null, false, 'spa', redirects, tracker)}
 ${appUpstream(fullDomain, port)}
 server {
     listen 80;
     server_name ${names};
 
     ${CONNECTION_HEADER_VALUE}
-
+${analyticsServerDirectives(tracker)}
     # ACME challenge for Let's Encrypt certificate issuance
     location /.well-known/acme-challenge/ {
         root ${CERTBOT_WEBROOT};
@@ -684,6 +745,7 @@ server {
     location / {
         proxy_pass http://shipyard_app_${siteId(fullDomain)};
         ${appProxyHeaders()}
+        ${analyticsProxyHeaders(tracker)}
 
         ${APP_PROXY_TIMEOUTS}
     }
@@ -691,8 +753,14 @@ server {
 `;
   },
 
-  async createConfig(sub: string, port: number | null, gated?: boolean, aliases?: string[]) {
-    await this.applyDomainConfig(sub, this.generateConfig(sub, port, gated, aliases));
+  async createConfig(
+    sub: string,
+    port: number | null,
+    gated?: boolean,
+    aliases?: string[],
+    analytics?: SiteAnalytics | null,
+  ) {
+    await this.applyDomainConfig(sub, this.generateConfig(sub, port, gated, aliases, analytics));
   },
 
   /**
@@ -700,6 +768,28 @@ server {
    * Returns false when the site has no config yet; the next activation applies the setting.
    */
   async setGate(sub: string, port: number | null, gated: boolean): Promise<boolean> {
+    return this.regenerate(sub, port, gated, undefined);
+  },
+
+  /**
+   * Add, change or remove the analytics tracker of a live site without redeploying it.
+   * Returns false when the site has no config yet; the next activation applies the setting.
+   */
+  async setAnalytics(
+    sub: string,
+    port: number | null,
+    analytics: SiteAnalytics | null,
+  ): Promise<boolean> {
+    return this.regenerate(sub, port, undefined, analytics);
+  },
+
+  /** Rewrite a live site's config with one setting changed and the rest kept. */
+  async regenerate(
+    sub: string,
+    port: number | null,
+    gated: boolean | undefined,
+    analytics: SiteAnalytics | null | undefined,
+  ): Promise<boolean> {
     const path = this.siteConfigPaths(sub).available;
     if (!existsSync(path)) return false;
 
@@ -707,8 +797,8 @@ server {
     const root = this.getStaticRoot(sub);
     if (!root && port === null) throw new Error('No active static site configuration found');
     const config = hasHttps
-      ? this.generateConfig(sub, root ? null : port, gated)
-      : this.generateHttpOnlyConfig(sub, root ? null : port, gated);
+      ? this.generateConfig(sub, root ? null : port, gated, undefined, analytics)
+      : this.generateHttpOnlyConfig(sub, root ? null : port, gated, undefined, analytics);
     await this.applyDomainConfig(sub, config);
     return true;
   },
@@ -804,19 +894,29 @@ server {
     port: number | null,
     gated?: boolean,
     aliases?: string[],
+    analytics?: SiteAnalytics | null,
   ) {
     if (!existsSync(CERTBOT_WEBROOT)) {
       await runChecked(['sudo', 'mkdir', '-p', CERTBOT_WEBROOT]);
       await runChecked(['sudo', 'chmod', '755', CERTBOT_WEBROOT]);
     }
-    await this.applyDomainConfig(sub, this.generateHttpOnlyConfig(sub, port, gated, aliases));
+    await this.applyDomainConfig(
+      sub,
+      this.generateHttpOnlyConfig(sub, port, gated, aliases, analytics),
+    );
   },
 
   /**
    * Upgrade an existing HTTP-only config to full HTTPS after SSL cert is issued.
    */
-  async upgradeToHttps(sub: string, port: number | null, gated?: boolean, aliases?: string[]) {
-    await this.createConfig(sub, port, gated, aliases);
+  async upgradeToHttps(
+    sub: string,
+    port: number | null,
+    gated?: boolean,
+    aliases?: string[],
+    analytics?: SiteAnalytics | null,
+  ) {
+    await this.createConfig(sub, port, gated, aliases, analytics);
   },
 
   async removeConfig(sub: string) {

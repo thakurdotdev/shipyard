@@ -2,6 +2,9 @@ import { API_URL } from '@/lib/api-url';
 
 import {
   AccessSettings,
+  AnalyticsRange,
+  AnalyticsSettings,
+  AnalyticsStats,
   BranchList,
   DomainCheck,
   DomainSwitch,
@@ -204,6 +207,51 @@ export const api = {
     if (!res.ok) {
       const error = await res.json().catch(() => ({ error: 'Failed to update access settings' }));
       throw new Error(error.error || error.message || 'Failed to update access settings');
+    }
+    return res.json();
+  },
+
+  /** Whether Umami is connected, so new projects can turn analytics on. */
+  async getAnalyticsStatus(): Promise<{ configured: boolean }> {
+    const res = await fetch(`${API_URL}/projects/analytics-status`, {
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    if (!res.ok) return { configured: false };
+    return res.json();
+  },
+
+  async getAnalyticsSettings(projectId: string): Promise<AnalyticsSettings> {
+    const res = await fetch(`${API_URL}/projects/${projectId}/analytics`, {
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    if (!res.ok) throw new Error('Failed to fetch analytics settings');
+    return res.json();
+  },
+
+  async updateAnalyticsSettings(projectId: string, enabled: boolean): Promise<AnalyticsSettings> {
+    const res = await fetch(`${API_URL}/projects/${projectId}/analytics`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({ error: 'Failed to update analytics' }));
+      throw new Error(error.error || error.message || 'Failed to update analytics');
+    }
+    return res.json();
+  },
+
+  async getAnalyticsStats(projectId: string, range: AnalyticsRange): Promise<AnalyticsStats> {
+    const res = await fetch(`${API_URL}/projects/${projectId}/analytics/stats?range=${range}`, {
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({ error: 'Failed to load analytics' }));
+      throw new Error(error.error || error.message || 'Failed to load analytics');
     }
     return res.json();
   },

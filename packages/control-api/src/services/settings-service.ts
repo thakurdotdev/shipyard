@@ -32,6 +32,12 @@ export const SETTING_DEFINITIONS = {
   // Ports given to new apps that run as a process.
   port_range_start: { env: 'PORT_RANGE_START', secret: false },
   port_range_end: { env: 'PORT_RANGE_END', secret: false },
+  // Umami web analytics, on a server of its own: used to create a website per project.
+  umami_url: { env: 'UMAMI_URL', secret: false },
+  umami_username: { env: 'UMAMI_USERNAME', secret: false },
+  umami_password: { env: 'UMAMI_PASSWORD', secret: true },
+  /** Umami's TRACKER_SCRIPT_NAME, when the tracker is not served as script.js. */
+  umami_script_name: { env: 'UMAMI_SCRIPT_NAME', secret: false },
   // Web Push signing keys: generated on first use, never shown or edited in the dashboard.
   vapid_public_key: { env: 'VAPID_PUBLIC_KEY', secret: false, internal: true },
   vapid_private_key: { env: 'VAPID_PRIVATE_KEY', secret: true, internal: true },
@@ -134,6 +140,22 @@ export function normalizeSetting(key: SettingKey, raw: string): string {
         throw new Error("Enter a valid email address for Let's Encrypt");
       }
       break;
+    case 'umami_url': {
+      // Visitors' browsers load the tracker from here, on https sites: it must be https too.
+      // It also ends up in nginx config and HTML, hence the strict character set.
+      const url = value.replace(/\/+$/, '');
+      if (!/^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[A-Za-z0-9._~/-]*)?$/.test(url)) {
+        throw new Error('Umami URL must be an https:// address, e.g. https://umami.example.com');
+      }
+      return url;
+    }
+    case 'umami_script_name': {
+      const name = value.replace(/^\/+/, '');
+      if (!/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(name)) {
+        throw new Error('Tracker script name may only contain letters, numbers, . _ - and /');
+      }
+      return name;
+    }
     case 'github_app_slug':
       if (!/^[a-z0-9-]+$/i.test(value))
         throw new Error('GitHub App slug may only contain letters, numbers and dashes');

@@ -39,6 +39,11 @@ export interface Project {
   uptime_status?: 'unknown' | 'up' | 'down' | null;
   /** True when visitors must enter a password to reach the deployed site. */
   access_protected?: boolean;
+  /** Umami analytics: nginx adds the tracker to the site's pages. */
+  analytics_enabled?: boolean;
+  umami_website_id?: string | null;
+  /** Set on create only, when the project was made but analytics could not be turned on. */
+  analytics_error?: string;
 }
 
 export type DeploymentStatus =
@@ -82,6 +87,30 @@ export interface AccessSettings {
   /** False on development servers, where nothing sits in front of deployed apps. */
   enforced: boolean;
   domain: string | null;
+}
+
+export interface AnalyticsSettings {
+  /** Umami is connected in platform Settings. */
+  configured: boolean;
+  enabled: boolean;
+  website_id: string | null;
+  /** The project's page in Umami. */
+  dashboard_url: string | null;
+  /** False on development servers, where nothing sits in front of deployed apps. */
+  enforced: boolean;
+}
+
+export type AnalyticsRange = '24h' | '7d' | '30d';
+
+export interface AnalyticsStats {
+  range: AnalyticsRange;
+  pageviews: number;
+  visitors: number;
+  visits: number;
+  bounces: number;
+  /** Seconds, summed over visits. */
+  totaltime: number;
+  top_pages: { path: string; views: number }[];
 }
 
 export interface UptimeCheck {

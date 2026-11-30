@@ -41,6 +41,10 @@ export const projects = pgTable(
     serving_mode: varchar('serving_mode', { length: 20 }),
     /** For a custom domain: also answer on www.<domain>, redirecting to the domain. */
     www_redirect: boolean('www_redirect').default(false).notNull(),
+    /** Umami analytics: nginx adds the tracker to the site's pages while this is on. */
+    analytics_enabled: boolean('analytics_enabled').default(false).notNull(),
+    /** The project's website in Umami. Kept when analytics is turned off, so history stays. */
+    umami_website_id: varchar('umami_website_id', { length: 64 }),
     created_at: timestamp('created_at').defaultNow().notNull(),
     updated_at: timestamp('updated_at').defaultNow().notNull(),
   },

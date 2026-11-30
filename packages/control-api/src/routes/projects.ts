@@ -5,6 +5,13 @@ import { ProjectAccessService } from '../services/project-access-service';
 import { UptimeService } from '../services/uptime-service';
 import { SecurityService } from '../services/security-service';
 import { GateError, GateService } from '../services/gate-service';
+import {
+  AnalyticsError,
+  AnalyticsService,
+  STATS_RANGES,
+  type StatsRange,
+} from '../services/analytics-service';
+import { UmamiService } from '../services/umami-service';
 import { MAX_SESSION_HOURS, MIN_SESSION_HOURS } from '../services/gate-session';
 import { db } from '../db';
 import { deployments, uptimeMonitors } from '../db/schema';
@@ -46,6 +53,8 @@ export const projectsRoutes = new Elysia({ prefix: '/projects' })
       }),
     },
   )
+  /** Whether new projects can turn analytics on (Umami is connected). */
+  .get('/analytics-status', () => ({ configured: UmamiService.isConfigured() }))
   .get('/next-port', async ({ set }) => {
     try {
       const port = await ProjectService.allocateNextPort();
@@ -72,11 +81,29 @@ export const projectsRoutes = new Elysia({ prefix: '/projects' })
             repoFullName: body.github_repo_full_name ?? null,
           });
         }
-        return await ProjectService.create({
-          ...body,
+        const { analytics, ...fields } = body;
+        const project = await ProjectService.create({
+          ...fields,
           owner_id: ownerId,
           app_type: body.app_type as AppType,
         });
+        if (!analytics) return project;
+        // The project exists either way; a failure here only leaves analytics off.
+        try {
+          const settings = await AnalyticsService.setEnabled(project, true);
+          return {
+            ...project,
+            analytics_enabled: settings.enabled,
+            umami_website_id: settings.website_id,
+          };
+        } catch (error) {
+          console.error(`[Analytics] Could not enable analytics for ${project.id}`, error);
+          return {
+            ...project,
+            analytics_error:
+              error instanceof AnalyticsError ? error.message : 'Could not enable analytics',
+          };
+        }
       } catch (e: any) {
         console.error('RAW ERROR:', e);
         set.status = 400;
@@ -106,6 +133,7 @@ export const projectsRoutes = new Elysia({ prefix: '/projects' })
         github_installation_id: t.Optional(t.String()),
         auto_deploy: t.Optional(t.Boolean()),
         auto_deploy_paths: t.Optional(t.Union([t.String({ maxLength: 16384 }), t.Null()])),
+        analytics: t.Optional(t.Boolean()),
         access: t.Optional(
           t.Object({
             password: t.String({ maxLength: 1024 }),
@@ -357,6 +385,61 @@ export const projectsRoutes = new Elysia({ prefix: '/projects' })
         ),
       }),
     },
+  )
+  .get('/:id/analytics', async ({ params: { id }, request, set }) => {
+    const project = await ProjectAccessService.getOwnedProject(request, id);
+    if (!project) {
+      set.status = 404;
+      return { error: 'Project not found' };
+    }
+    return AnalyticsService.settings(project);
+  })
+  .put(
+    '/:id/analytics',
+    async ({ params: { id }, request, body, set }) => {
+      const project = await ProjectAccessService.getOwnedProject(request, id);
+      if (!project) {
+        set.status = 404;
+        return { error: 'Project not found' };
+      }
+      try {
+        return await AnalyticsService.setEnabled(project, body.enabled);
+      } catch (error) {
+        if (error instanceof AnalyticsError) {
+          set.status = 400;
+          return { error: error.message };
+        }
+        console.error(`[Analytics] Failed to update analytics for ${id}`, error);
+        set.status = 500;
+        return { error: 'Could not update analytics' };
+      }
+    },
+    { body: t.Object({ enabled: t.Boolean() }) },
+  )
+  .get(
+    '/:id/analytics/stats',
+    async ({ params: { id }, query, request, set }) => {
+      const project = await ProjectAccessService.getOwnedProject(request, id);
+      if (!project) {
+        set.status = 404;
+        return { error: 'Project not found' };
+      }
+      const range = (query?.range ?? '7d') as StatsRange;
+      if (!(range in STATS_RANGES)) {
+        set.status = 400;
+        return { error: 'range must be 24h, 7d or 30d' };
+      }
+      try {
+        return await AnalyticsService.stats(project, range);
+      } catch (error) {
+        // Umami is another server: when it's down the dashboard says so instead of failing.
+        set.status = error instanceof AnalyticsError ? 502 : 500;
+        return {
+          error: error instanceof AnalyticsError ? error.message : 'Could not load analytics',
+        };
+      }
+    },
+    { query: t.Optional(t.Object({ range: t.Optional(t.String()) })) },
   )
   .get(
     '/:id/uptime',

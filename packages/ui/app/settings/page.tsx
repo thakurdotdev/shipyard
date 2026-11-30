@@ -164,6 +164,23 @@ const EMAIL_FIELDS: FieldSpec[] = [
   },
 ];
 
+const UMAMI_FIELDS: FieldSpec[] = [
+  {
+    key: 'umami_url',
+    label: 'Umami address',
+    placeholder: 'https://umami.example.com',
+    help: 'Must be https: visitors’ browsers load the tracker from here.',
+  },
+  {
+    key: 'umami_script_name',
+    label: 'Tracker script name',
+    placeholder: 'script.js',
+    help: 'Only if you set TRACKER_SCRIPT_NAME in Umami.',
+  },
+  { key: 'umami_username', label: 'Username', placeholder: 'admin' },
+  { key: 'umami_password', label: 'Password' },
+];
+
 function SettingsContent() {
   const params = useSearchParams();
   const [data, setData] = useState<PlatformSettings | null>(null);
@@ -417,6 +434,38 @@ function SettingsContent() {
           {saveButton(
             'cloudflare',
             CLOUDFLARE_FIELDS.map((f) => f.key),
+          )}
+        </div>
+      </Section>
+
+      <Section
+        title="Analytics (Umami)"
+        description="Optional. Connect your self-hosted Umami to turn on visitor analytics for any project from its Settings tab. ShipYard creates the website in Umami and adds the tracker to the site’s pages, with no code changes."
+        action={
+          <Badge variant={data.analytics.umami_ready ? 'secondary' : 'outline'}>
+            {data.analytics.umami_ready ? 'Connected' : 'Not connected'}
+          </Badge>
+        }
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          {UMAMI_FIELDS.map((spec) => (
+            <SettingField key={spec.key} {...fieldProps(spec)} />
+          ))}
+        </div>
+        <p className="text-xs leading-5 text-muted-foreground">
+          ShipYard signs in to check these before saving. A dedicated Umami user is best; it only
+          needs to create and read websites.
+          {data.analytics.script_url && (
+            <>
+              {' '}
+              Tracker: <code className="break-all">{data.analytics.script_url}</code>
+            </>
+          )}
+        </p>
+        <div className="flex justify-end">
+          {saveButton(
+            'analytics',
+            UMAMI_FIELDS.map((f) => f.key),
           )}
         </div>
       </Section>

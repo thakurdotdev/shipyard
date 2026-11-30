@@ -152,7 +152,13 @@ export default function ImportPage() {
         env_vars: config.envVars,
         auto_deploy: config.autoDeploy,
         access: config.access,
+        analytics: config.analytics,
       });
+      if (project.analytics_error) {
+        toast.warning('Analytics could not be turned on', {
+          description: `${project.analytics_error} Try again from the project's Settings tab.`,
+        });
+      }
 
       setDeployPhase('building');
       try {

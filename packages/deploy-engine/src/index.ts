@@ -3,6 +3,7 @@ import { Elysia, t } from 'elysia';
 import { syncPlatformInfo } from './services/platform-sync';
 import { DeployService } from './services/deploy-service';
 import { NginxService } from './services/nginx-service';
+import { parseSiteAnalytics, type SiteAnalytics } from './services/site-analytics';
 import { SSLService } from './services/ssl-service';
 import { DockerService } from './services/docker';
 import { PM0Service } from './services/pm0';
@@ -16,6 +17,12 @@ import {
 } from './config/runtime-settings';
 
 import { isPortAvailable, findAvailablePort } from './utils/port';
+
+/** The `analytics` field of a request: undefined (keep the live setting), null (off) or on. */
+function analyticsFromBody(body: unknown): SiteAnalytics | null | undefined {
+  const value = (body as { analytics?: unknown } | null)?.analytics;
+  return value === undefined ? undefined : parseSiteAnalytics(value);
+}
 
 const PORT = process.env.PORT || 4012;
 
@@ -74,6 +81,7 @@ const app = new Elysia()
         gated?: boolean;
         preDeployCommand?: string | null;
         aliases?: string[];
+        analytics?: unknown;
       };
     }) => {
       const {
@@ -90,6 +98,13 @@ const app = new Elysia()
         aliases,
       } = body;
 
+      let analytics: SiteAnalytics | null | undefined;
+      try {
+        analytics = body.analytics === undefined ? undefined : parseSiteAnalytics(body.analytics);
+      } catch (e: any) {
+        return new Response(e.message, { status: 400 });
+      }
+
       try {
         return await DeployService.activateDeployment(
           projectId,
@@ -103,6 +118,7 @@ const app = new Elysia()
           gated,
           preDeployCommand,
           aliases,
+          analytics,
         );
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : String(e);
@@ -130,6 +146,8 @@ const app = new Elysia()
         gated: t.Optional(t.Boolean()),
         preDeployCommand: t.Optional(t.Nullable(t.String({ maxLength: 2000 }))),
         aliases: t.Optional(t.Array(t.String({ maxLength: 253 }), { maxItems: 4 })),
+        // Validated by parseSiteAnalytics; undefined keeps what the live config has.
+        analytics: t.Optional(t.Unknown()),
       }),
     },
   )
@@ -278,7 +296,8 @@ const app = new Elysia()
         status: 400,
       });
     try {
-      await NginxService.createHttpOnlyConfig(subdomain, port, gated, aliases);
+      const analytics = analyticsFromBody(body);
+      await NginxService.createHttpOnlyConfig(subdomain, port, gated, aliases, analytics);
       return { success: true };
     } catch (e: any) {
       return new Response(e.message, { status: 500 });
@@ -296,7 +315,8 @@ const app = new Elysia()
         status: 400,
       });
     try {
-      await NginxService.upgradeToHttps(subdomain, port, gated, aliases);
+      const analytics = analyticsFromBody(body);
+      await NginxService.upgradeToHttps(subdomain, port, gated, aliases, analytics);
       return { success: true };
     } catch (e: any) {
       return new Response(e.message, { status: 500 });
@@ -332,6 +352,29 @@ const app = new Elysia()
     }
     try {
       return { success: true, applied: await NginxService.setGate(subdomain, port, gated) };
+    } catch (e: any) {
+      return new Response(e.message, { status: 500 });
+    }
+  })
+  .post('/nginx/analytics', async ({ body }) => {
+    const { subdomain, port } = (body || {}) as { subdomain: string; port: number | null };
+    if (
+      !NginxService.isSubdomainAllowed(subdomain) ||
+      (port !== null && (!Number.isInteger(port) || port < 1024 || port > 65535))
+    ) {
+      return new Response('valid subdomain and port required', { status: 400 });
+    }
+    let analytics: SiteAnalytics | null;
+    try {
+      analytics = parseSiteAnalytics((body as { analytics?: unknown }).analytics ?? null);
+    } catch (e: any) {
+      return new Response(e.message, { status: 400 });
+    }
+    try {
+      return {
+        success: true,
+        applied: await NginxService.setAnalytics(subdomain, port, analytics),
+      };
     } catch (e: any) {
       return new Response(e.message, { status: 500 });
     }
