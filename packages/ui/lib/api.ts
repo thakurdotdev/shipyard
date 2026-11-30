@@ -5,6 +5,9 @@ import {
   AnalyticsRange,
   AnalyticsSettings,
   AnalyticsStats,
+  LinkExistingResult,
+  SiteTracker,
+  WebsiteChoices,
   BranchList,
   DomainCheck,
   DomainSwitch,
@@ -230,16 +233,54 @@ export const api = {
     return res.json();
   },
 
-  async updateAnalyticsSettings(projectId: string, enabled: boolean): Promise<AnalyticsSettings> {
+  /** `enabled` adds or removes the tracker; `website_id` links an existing website (null unlinks). */
+  async updateAnalyticsSettings(
+    projectId: string,
+    change: { enabled?: boolean; website_id?: string | null },
+  ): Promise<AnalyticsSettings> {
     const res = await fetch(`${API_URL}/projects/${projectId}/analytics`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ enabled }),
+      body: JSON.stringify(change),
       credentials: 'include',
     });
     if (!res.ok) {
       const error = await res.json().catch(() => ({ error: 'Failed to update analytics' }));
       throw new Error(error.error || error.message || 'Failed to update analytics');
+    }
+    return res.json();
+  },
+
+  async getWebsiteChoices(projectId: string): Promise<WebsiteChoices> {
+    const res = await fetch(`${API_URL}/projects/${projectId}/analytics/websites`, {
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({ error: 'Failed to list Umami websites' }));
+      throw new Error(error.error || error.message || 'Failed to list Umami websites');
+    }
+    return res.json();
+  },
+
+  async getSiteTracker(projectId: string): Promise<SiteTracker> {
+    const res = await fetch(`${API_URL}/projects/${projectId}/analytics/site-tracker`, {
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    if (!res.ok) throw new Error('Failed to check the site');
+    return res.json();
+  },
+
+  /** Link every unlinked project to its existing Umami website (by tracker on the site or domain). */
+  async linkExistingAnalytics(): Promise<LinkExistingResult> {
+    const res = await fetch(`${API_URL}/projects/analytics/link-existing`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({ error: 'Failed to link websites' }));
+      throw new Error(error.error || error.message || 'Failed to link websites');
     }
     return res.json();
   },

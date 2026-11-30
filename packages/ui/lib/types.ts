@@ -89,11 +89,21 @@ export interface AccessSettings {
   domain: string | null;
 }
 
+export interface UmamiWebsite {
+  id: string;
+  name: string;
+  domain: string | null;
+}
+
 export interface AnalyticsSettings {
   /** Umami is connected in platform Settings. */
   configured: boolean;
+  /** nginx adds the Umami tracker to the site's pages. */
   enabled: boolean;
+  /** The linked Umami website; its numbers show even while the tracker is off. */
   website_id: string | null;
+  /** Its name and domain; null when unlinked or Umami can't be reached. */
+  website: UmamiWebsite | null;
   /** The project's page in Umami. */
   dashboard_url: string | null;
   /** False on development servers, where nothing sits in front of deployed apps. */
@@ -101,6 +111,30 @@ export interface AnalyticsSettings {
 }
 
 export type AnalyticsRange = '24h' | '7d' | '30d';
+
+export interface WebsiteChoices {
+  websites: UmamiWebsite[];
+  suggested_id: string | null;
+  /** 'site': the live site already loads it. 'domain': the only one with the project's domain. */
+  suggested_reason: 'site' | 'domain' | null;
+}
+
+export interface SiteTracker {
+  /** False when the live site could not be fetched. */
+  reachable: boolean;
+  /** Umami website IDs the site's own code loads (not the tracker ShipYard adds). */
+  app_website_ids: string[];
+}
+
+export interface LinkExistingResult {
+  linked: {
+    project_id: string;
+    project_name: string;
+    website_name: string;
+    via: 'site' | 'domain';
+  }[];
+  unmatched: string[];
+}
 
 export interface AnalyticsStats {
   range: AnalyticsRange;

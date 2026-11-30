@@ -23,6 +23,26 @@ export interface UmamiStats {
   totaltime: number;
 }
 
+export interface UmamiWebsite {
+  id: string;
+  name: string;
+  domain: string | null;
+}
+
+/** Websites listed per request, and the most ShipYard will page through. */
+const PAGE_SIZE = 100;
+const MAX_WEBSITES = 1000;
+
+function toWebsite(raw: unknown): UmamiWebsite | null {
+  const row = raw as { id?: unknown; name?: unknown; domain?: unknown } | null;
+  if (typeof row?.id !== 'string') return null;
+  return {
+    id: row.id,
+    name: typeof row.name === 'string' ? row.name : row.id,
+    domain: typeof row.domain === 'string' && row.domain ? row.domain : null,
+  };
+}
+
 export interface UmamiTopPage {
   path: string;
   views: number;
@@ -149,6 +169,35 @@ export const UmamiService = {
     const body = (await response.json()) as { id?: unknown };
     if (typeof body?.id !== 'string') throw new UmamiError('Umami did not return a website ID');
     return body.id;
+  },
+
+  /** Every website this account can see, its own and its teams'. */
+  async listWebsites(): Promise<UmamiWebsite[]> {
+    const websites = new Map<string, UmamiWebsite>();
+    for (let page = 1; websites.size < MAX_WEBSITES; page++) {
+      const response = await this.request(
+        `/websites?includeTeams=true&page=${page}&pageSize=${PAGE_SIZE}`,
+      );
+      if (!response.ok) throw new UmamiError(await describeFailure(response));
+      const body = (await response.json()) as unknown;
+      // Paged `{ data, count }` since v2.x; early v2 answered with a plain array.
+      const rows = Array.isArray(body) ? body : ((body as { data?: unknown[] })?.data ?? []);
+      for (const row of rows) {
+        const website = toWebsite(row);
+        if (website) websites.set(website.id, website);
+      }
+      const count = Array.isArray(body) ? rows.length : Number((body as { count?: unknown }).count);
+      if (Array.isArray(body) || rows.length < PAGE_SIZE || websites.size >= count) break;
+    }
+    return [...websites.values()].sort((a, b) => a.name.localeCompare(b.name));
+  },
+
+  /** The website, or null when this account can't see it (deleted or someone else's). */
+  async getWebsite(websiteId: string): Promise<UmamiWebsite | null> {
+    const response = await this.request(`/websites/${encodeURIComponent(websiteId)}`);
+    if ([401, 403, 404].includes(response.status)) return null;
+    if (!response.ok) throw new UmamiError(await describeFailure(response));
+    return toWebsite(await response.json());
   },
 
   /**

@@ -1,17 +1,26 @@
 import { config } from '@shipyard/config';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { db } from '../db';
 import { projects } from '../db/schema';
 import { deployEngineFetch } from './deploy-engine-client';
 import { siteNameFor } from './domain-names';
-import { UmamiError, UmamiService, type UmamiStats, type UmamiTopPage } from './umami-service';
+import {
+  UmamiError,
+  UmamiService,
+  type UmamiStats,
+  type UmamiTopPage,
+  type UmamiWebsite,
+} from './umami-service';
 
 const IS_PLATFORM_PROD = config.isProduction;
 
 /**
- * Per-project web analytics. The project gets a website in Umami, and nginx adds the Umami
- * tracker to the site's HTML pages (see the Deploy Engine's site-analytics.ts), so it works
- * for every framework without code changes and switches on and off without a redeploy.
+ * Per-project web analytics, in two independent parts:
+ *  - the project is *linked* to a website in Umami (`umami_website_id`): a new one, or one
+ *    that already existed, so the dashboard can show its numbers;
+ *  - optionally nginx *adds the tracker* to the site's HTML pages (`analytics_enabled`, see
+ *    the Deploy Engine's site-analytics.ts). Sites that load Umami from their own code are
+ *    linked without it, or they would count every visit twice.
  */
 
 export class AnalyticsError extends Error {}
@@ -25,8 +34,11 @@ export interface SiteAnalytics {
 export interface AnalyticsSettings {
   /** Umami is connected in Settings → Analytics. */
   configured: boolean;
+  /** nginx adds the tracker to the site's pages. */
   enabled: boolean;
   website_id: string | null;
+  /** The linked website's name and domain; null when unlinked or Umami can't be reached. */
+  website: UmamiWebsite | null;
   /** The project's page in Umami. */
   dashboard_url: string | null;
   /** False on development servers, where nginx does not sit in front of apps. */
@@ -43,6 +55,70 @@ export type StatsRange = keyof typeof STATS_RANGES;
 export interface AnalyticsStats extends UmamiStats {
   range: StatsRange;
   top_pages: UmamiTopPage[];
+}
+
+export interface WebsiteChoices {
+  websites: UmamiWebsite[];
+  /** The website the live site already loads, else the only one with the project's domain. */
+  suggested_id: string | null;
+  suggested_reason: 'site' | 'domain' | null;
+}
+
+export interface SiteTracker {
+  /** False when the live site could not be fetched. */
+  reachable: boolean;
+  /** Umami website IDs the site's own code loads (the tracker nginx adds is not counted). */
+  app_website_ids: string[];
+}
+
+export interface LinkExistingResult {
+  linked: {
+    project_id: string;
+    project_name: string;
+    website_name: string;
+    via: 'site' | 'domain';
+  }[];
+  unmatched: string[];
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** `data-website-id="…"` as an HTML attribute, or as a prop in a serialized (RSC) payload. */
+const TRACKER_ID =
+  /data-website-id\\?["']?\s*[:=]\s*\\?["']?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
+const SITE_CHECK_TIMEOUT_MS = 5000;
+
+/** `https://www.Example.com:443/x` and `example.com` name the same site. */
+export function normalizeHost(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const host = value
+    .trim()
+    .toLowerCase()
+    .replace(/^[a-z]+:\/\//, '')
+    .replace(/[/?#].*$/, '')
+    .replace(/:\d+$/, '')
+    .replace(/^www\./, '')
+    .replace(/\.$/, '');
+  return host || null;
+}
+
+/** Umami website IDs in a page's HTML, once per occurrence. */
+export function trackerIdsIn(html: string): string[] {
+  return [...html.matchAll(TRACKER_ID)].map((match) => match[1].toLowerCase());
+}
+
+/** The only website whose domain is the project's, or null (none, or ambiguous). */
+export function matchByDomain(
+  websites: UmamiWebsite[],
+  domain: string | null | undefined,
+): UmamiWebsite | null {
+  const host = normalizeHost(domain);
+  if (!host) return null;
+  const matches = websites.filter((w) => normalizeHost(w.domain) === host);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function asAnalyticsError(error: unknown): unknown {
+  return error instanceof UmamiError ? new AnalyticsError(error.message) : error;
 }
 
 type ProjectRow = typeof projects.$inferSelect;
@@ -69,42 +145,134 @@ export const AnalyticsService = {
     return project ? this.siteAnalytics(project) : null;
   },
 
-  settings(project: Pick<ProjectRow, 'analytics_enabled' | 'umami_website_id'>): AnalyticsSettings {
+  /** The stored setting, with the linked website's name looked up in Umami (best effort). */
+  async describe(
+    project: Pick<ProjectRow, 'analytics_enabled' | 'umami_website_id'>,
+  ): Promise<AnalyticsSettings> {
     const websiteId = project.umami_website_id;
+    const configured = UmamiService.isConfigured();
+    let website: UmamiWebsite | null = null;
+    if (websiteId && configured) {
+      website = await UmamiService.getWebsite(websiteId).catch((error) => {
+        console.warn(`[Analytics] Could not look up Umami website ${websiteId}`, error);
+        return null;
+      });
+    }
     return {
-      configured: UmamiService.isConfigured(),
+      configured,
       enabled: project.analytics_enabled,
       website_id: websiteId,
+      website,
       dashboard_url: websiteId ? UmamiService.websiteUrl(websiteId) : null,
       enforced: IS_PLATFORM_PROD,
     };
   },
 
-  /** The project's Umami website, created now when it has none or it was deleted in Umami. */
+  /**
+   * The website for a project that has none (or whose website was deleted in Umami): the
+   * existing one with the project's domain when there is exactly one, else a new one.
+   */
   async ensureWebsite(project: AnalyticsProject): Promise<string> {
     if (project.umami_website_id && (await UmamiService.websiteExists(project.umami_website_id))) {
       return project.umami_website_id;
     }
+    const existing = matchByDomain(await UmamiService.listWebsites(), project.domain);
+    if (existing) return existing.id;
     return UmamiService.createWebsite(project.name, project.domain ?? project.name);
   },
 
-  /**
-   * Turn analytics on or off. The live site changes right away; one with nothing deployed
-   * picks the setting up on its first activation. If the site can't be updated, the stored
-   * setting is put back so the dashboard never claims a state the site isn't in.
-   */
+  /** Umami website IDs the live site loads from its own code. */
+  async siteTracker(
+    project: Pick<ProjectRow, 'domain' | 'analytics_enabled' | 'umami_website_id'>,
+  ): Promise<SiteTracker> {
+    if (!project.domain) return { reachable: false, app_website_ids: [] };
+    let html: string;
+    try {
+      const response = await fetch(`https://${project.domain}/`, {
+        redirect: 'follow',
+        headers: { Accept: 'text/html', 'User-Agent': 'ShipYard analytics check' },
+        signal: AbortSignal.timeout(SITE_CHECK_TIMEOUT_MS),
+      });
+      html = (await response.text()).slice(0, 2_000_000);
+    } catch {
+      return { reachable: false, app_website_ids: [] };
+    }
+    const ids = trackerIdsIn(html);
+    // One occurrence of the linked ID is nginx's own tag while it adds the tracker.
+    if (this.siteAnalytics(project)) {
+      const own = ids.indexOf(project.umami_website_id!.toLowerCase());
+      if (own !== -1) ids.splice(own, 1);
+    }
+    return { reachable: true, app_website_ids: [...new Set(ids)] };
+  },
+
+  /** Websites a project can be linked to, with the most likely one first. */
+  async websiteChoices(
+    project: Pick<ProjectRow, 'domain' | 'analytics_enabled' | 'umami_website_id'>,
+  ): Promise<WebsiteChoices> {
+    let websites: UmamiWebsite[];
+    try {
+      websites = await UmamiService.listWebsites();
+    } catch (error) {
+      throw asAnalyticsError(error);
+    }
+    const known = new Set(websites.map((w) => w.id.toLowerCase()));
+    const onSite = (await this.siteTracker(project)).app_website_ids.find((id) => known.has(id));
+    const byDomain = onSite ? null : matchByDomain(websites, project.domain);
+    const suggested = onSite ?? byDomain?.id ?? null;
+    return {
+      websites: suggested
+        ? [
+            ...websites.filter((w) => w.id === suggested),
+            ...websites.filter((w) => w.id !== suggested),
+          ]
+        : websites,
+      suggested_id: suggested,
+      suggested_reason: onSite ? 'site' : byDomain ? 'domain' : null,
+    };
+  },
+
+  /** Turn the tracker on or off (on links or creates a website first when there is none). */
   async setEnabled(project: AnalyticsProject, enabled: boolean): Promise<AnalyticsSettings> {
-    if (enabled && !UmamiService.isConfigured()) {
+    return this.update(project, { enabled });
+  },
+
+  /**
+   * Change what is linked and whether nginx adds the tracker:
+   *  - `websiteId`: link that existing website; `null` unlinks (and stops the tracker);
+   *  - `enabled`: add or remove the tracker. Turning it on with nothing linked links the
+   *    website with the project's domain, or creates one.
+   * The live site changes right away; one with nothing deployed picks the setting up on its
+   * first activation. If the site can't be updated, the stored setting is put back so the
+   * dashboard never claims a state the site isn't in.
+   */
+  async update(
+    project: AnalyticsProject,
+    input: { enabled?: boolean; websiteId?: string | null },
+  ): Promise<AnalyticsSettings> {
+    let enabled = input.enabled ?? project.analytics_enabled;
+    let websiteId = project.umami_website_id;
+    if ((enabled || input.websiteId) && !UmamiService.isConfigured()) {
       throw new AnalyticsError('Connect Umami in Settings → Analytics first.');
     }
-    let websiteId = project.umami_website_id;
-    if (enabled) {
-      try {
+    try {
+      if (input.websiteId === null) {
+        websiteId = null;
+        enabled = false;
+      } else if (input.websiteId !== undefined) {
+        if (!UUID.test(input.websiteId)) throw new AnalyticsError('Invalid Umami website ID');
+        const website = await UmamiService.getWebsite(input.websiteId);
+        if (!website) {
+          throw new AnalyticsError(
+            'That website isn’t in your Umami, or the connected account can’t see it.',
+          );
+        }
+        websiteId = website.id;
+      } else if (enabled) {
         websiteId = await this.ensureWebsite(project);
-      } catch (error) {
-        if (error instanceof UmamiError) throw new AnalyticsError(error.message);
-        throw error;
       }
+    } catch (error) {
+      throw asAnalyticsError(error);
     }
 
     const previous = {
@@ -122,7 +290,54 @@ export const AnalyticsService = {
       await db.update(projects).set(previous).where(eq(projects.id, project.id));
       throw error;
     }
-    return this.settings(next);
+    return this.describe(next);
+  },
+
+  /**
+   * For projects that already have a website in Umami: link each unlinked project to the
+   * website its live site loads, else to the only website with its domain. Only links, so the
+   * numbers show in the dashboard; the tracker stays as it is (usually in the app's code).
+   */
+  async linkExisting(ownerId: string): Promise<LinkExistingResult> {
+    let websites: UmamiWebsite[];
+    try {
+      websites = await UmamiService.listWebsites();
+    } catch (error) {
+      throw asAnalyticsError(error);
+    }
+    const byId = new Map(websites.map((w) => [w.id.toLowerCase(), w]));
+    const candidates = await db.query.projects.findMany({
+      where: and(eq(projects.owner_id, ownerId), isNull(projects.umami_website_id)),
+    });
+    const result: LinkExistingResult = { linked: [], unmatched: [] };
+    // A few sites at a time: each check waits on a page load.
+    for (let i = 0; i < candidates.length; i += 5) {
+      await Promise.all(
+        candidates.slice(i, i + 5).map(async (project) => {
+          const onSite = (await this.siteTracker(project)).app_website_ids
+            .map((id) => byId.get(id))
+            .find(Boolean);
+          const website = onSite ?? matchByDomain(websites, project.domain);
+          if (!website) {
+            result.unmatched.push(project.name);
+            return;
+          }
+          await db
+            .update(projects)
+            .set({ umami_website_id: website.id, updated_at: new Date() })
+            .where(and(eq(projects.id, project.id), isNull(projects.umami_website_id)));
+          result.linked.push({
+            project_id: project.id,
+            project_name: project.name,
+            website_name: website.name,
+            via: onSite ? 'site' : 'domain',
+          });
+        }),
+      );
+    }
+    result.linked.sort((a, b) => a.project_name.localeCompare(b.project_name));
+    result.unmatched.sort((a, b) => a.localeCompare(b));
+    return result;
   },
 
   /** Make the live site's nginx config match `analytics`. */

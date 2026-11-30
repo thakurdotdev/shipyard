@@ -14,6 +14,9 @@ const state = {
   validToken: '',
   websites: new Set<string>([WEBSITE]),
   created: [] as { name: string; domain: string }[],
+  /** How GET /api/websites answers: paged (v2.x, v3) or a plain array (early v2). */
+  listing: 'paged' as 'paged' | 'array',
+  extraWebsites: 0,
 };
 const umami = Bun.serve({
   port: 0,
@@ -31,6 +34,25 @@ const umami = Bun.serve({
     if (req.headers.get('authorization') !== `Bearer ${state.validToken}`) {
       return new Response('Unauthorized', { status: 401 });
     }
+    if (url.pathname === '/api/websites' && req.method === 'GET') {
+      const all = [
+        { id: WEBSITE, name: 'Blog', domain: 'blog.example.com' },
+        ...Array.from({ length: state.extraWebsites }, (_, i) => ({
+          id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+          name: `Site ${String(i).padStart(3, '0')}`,
+          domain: `site${i}.example.com`,
+        })),
+      ];
+      if (state.listing === 'array') return Response.json(all);
+      const page = Number(url.searchParams.get('page'));
+      const pageSize = Number(url.searchParams.get('pageSize'));
+      return Response.json({
+        data: all.slice((page - 1) * pageSize, page * pageSize),
+        count: all.length,
+        page,
+        pageSize,
+      });
+    }
     if (url.pathname === '/api/websites' && req.method === 'POST') {
       const body = (await req.json()) as { name: string; domain: string };
       state.created.push(body);
@@ -42,7 +64,7 @@ const umami = Bun.serve({
     if (!match) return new Response('not found', { status: 404 });
     // Umami answers 401, not 404, for a website the account can't see.
     if (!state.websites.has(match[1])) return new Response('Unauthorized', { status: 401 });
-    if (!match[2]) return Response.json({ id: match[1] });
+    if (!match[2]) return Response.json({ id: match[1], name: 'Blog', domain: 'blog.example.com' });
     if (match[2] === '/stats') {
       return Response.json(
         state.version === 2
@@ -88,6 +110,8 @@ beforeEach(() => {
   state.logins = 0;
   state.validToken = '';
   state.created = [];
+  state.listing = 'paged';
+  state.extraWebsites = 0;
   UmamiService.resetSession();
   SettingsService._setForTests({
     umami_url: `http://127.0.0.1:${umami.port}`,
@@ -164,6 +188,32 @@ describe('UmamiService', () => {
     expect(state.created).toEqual([{ name: 'Shop', domain: 'shop.example.com' }]);
     expect(await UmamiService.websiteExists(id)).toBe(true);
     expect(await UmamiService.websiteExists(crypto.randomUUID())).toBe(false);
+  });
+
+  it('lists every website across pages', async () => {
+    state.extraWebsites = 150;
+    const websites = await UmamiService.listWebsites();
+    expect(websites).toHaveLength(151);
+    expect(websites[0]).toEqual({ id: WEBSITE, name: 'Blog', domain: 'blog.example.com' });
+  });
+
+  it('lists websites from Umami versions that answer with a plain array', async () => {
+    state.listing = 'array';
+    state.extraWebsites = 2;
+    expect((await UmamiService.listWebsites()).map((w) => w.name)).toEqual([
+      'Blog',
+      'Site 000',
+      'Site 001',
+    ]);
+  });
+
+  it('reads a website, or null when it is gone', async () => {
+    expect(await UmamiService.getWebsite(WEBSITE)).toEqual({
+      id: WEBSITE,
+      name: 'Blog',
+      domain: 'blog.example.com',
+    });
+    expect(await UmamiService.getWebsite(crypto.randomUUID())).toBeNull();
   });
 
   for (const version of [2, 3] as const) {

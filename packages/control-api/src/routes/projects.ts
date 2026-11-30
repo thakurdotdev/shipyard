@@ -55,6 +55,26 @@ export const projectsRoutes = new Elysia({ prefix: '/projects' })
   )
   /** Whether new projects can turn analytics on (Umami is connected). */
   .get('/analytics-status', () => ({ configured: UmamiService.isConfigured() }))
+  /** Link every unlinked project that already has a website in Umami. */
+  .post('/analytics/link-existing', async ({ request, set }) => {
+    const ownerId = await ProjectAccessService.userIdFromRequest(request);
+    if (!ownerId) {
+      set.status = 401;
+      return { error: 'Unauthorized' };
+    }
+    if (!UmamiService.isConfigured()) {
+      set.status = 400;
+      return { error: 'Connect Umami in Settings → Analytics first.' };
+    }
+    try {
+      return await AnalyticsService.linkExisting(ownerId);
+    } catch (error) {
+      set.status = error instanceof AnalyticsError ? 502 : 500;
+      return {
+        error: error instanceof AnalyticsError ? error.message : 'Could not link websites',
+      };
+    }
+  })
   .get('/next-port', async ({ set }) => {
     try {
       const port = await ProjectService.allocateNextPort();
@@ -392,7 +412,32 @@ export const projectsRoutes = new Elysia({ prefix: '/projects' })
       set.status = 404;
       return { error: 'Project not found' };
     }
-    return AnalyticsService.settings(project);
+    return AnalyticsService.describe(project);
+  })
+  /** Umami websites this project can be linked to, the likeliest first. */
+  .get('/:id/analytics/websites', async ({ params: { id }, request, set }) => {
+    const project = await ProjectAccessService.getOwnedProject(request, id);
+    if (!project) {
+      set.status = 404;
+      return { error: 'Project not found' };
+    }
+    try {
+      return await AnalyticsService.websiteChoices(project);
+    } catch (error) {
+      set.status = error instanceof AnalyticsError ? 502 : 500;
+      return {
+        error: error instanceof AnalyticsError ? error.message : 'Could not list Umami websites',
+      };
+    }
+  })
+  /** Whether the live site loads Umami from its own code (it would be counted twice). */
+  .get('/:id/analytics/site-tracker', async ({ params: { id }, request, set }) => {
+    const project = await ProjectAccessService.getOwnedProject(request, id);
+    if (!project) {
+      set.status = 404;
+      return { error: 'Project not found' };
+    }
+    return AnalyticsService.siteTracker(project);
   })
   .put(
     '/:id/analytics',
@@ -403,7 +448,10 @@ export const projectsRoutes = new Elysia({ prefix: '/projects' })
         return { error: 'Project not found' };
       }
       try {
-        return await AnalyticsService.setEnabled(project, body.enabled);
+        return await AnalyticsService.update(project, {
+          enabled: body.enabled,
+          websiteId: body.website_id,
+        });
       } catch (error) {
         if (error instanceof AnalyticsError) {
           set.status = 400;
@@ -414,7 +462,13 @@ export const projectsRoutes = new Elysia({ prefix: '/projects' })
         return { error: 'Could not update analytics' };
       }
     },
-    { body: t.Object({ enabled: t.Boolean() }) },
+    {
+      body: t.Object({
+        enabled: t.Optional(t.Boolean()),
+        /** Link an existing Umami website; null unlinks. */
+        website_id: t.Optional(t.Union([t.String({ maxLength: 64 }), t.Null()])),
+      }),
+    },
   )
   .get(
     '/:id/analytics/stats',

@@ -7,7 +7,9 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { PlatformSettings, platformApi, SettingKey } from '@/lib/platform-api';
-import { ExternalLink, Loader2, Save } from 'lucide-react';
+import { api } from '@/lib/api';
+import type { LinkExistingResult } from '@/lib/types';
+import { ExternalLink, Link2, Loader2, Save } from 'lucide-react';
 import { Github } from '@/components/icons';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
@@ -180,6 +182,74 @@ const UMAMI_FIELDS: FieldSpec[] = [
   { key: 'umami_username', label: 'Username', placeholder: 'admin' },
   { key: 'umami_password', label: 'Password' },
 ];
+
+/** Link projects that already have a website in Umami, so their numbers show in ShipYard. */
+function LinkExistingWebsites() {
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<LinkExistingResult | null>(null);
+
+  const run = async () => {
+    setRunning(true);
+    try {
+      const data = await api.linkExistingAnalytics();
+      setResult(data);
+      toast.success(
+        data.linked.length
+          ? `Linked ${data.linked.length} project${data.linked.length === 1 ? '' : 's'}`
+          : 'No new matches found',
+      );
+    } catch (e: any) {
+      toast.error('Could not link websites', { description: e.message });
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <div className="rounded-lg border border-border p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">Already using Umami?</p>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            Link each project to the Umami website its live site already loads, or else the one with
+            the same domain. This only links them so their numbers show here. Projects that are
+            already linked stay as they are.
+          </p>
+        </div>
+        <Button variant="outline" size="sm" onClick={run} disabled={running} className="gap-1.5">
+          {running ? <Loader2 className="size-4 animate-spin" /> : <Link2 className="size-4" />}
+          Link existing websites
+        </Button>
+      </div>
+      {result && (
+        <div className="mt-3 space-y-2 text-xs leading-5">
+          {result.linked.length > 0 && (
+            <ul className="space-y-0.5">
+              {result.linked.map((item) => (
+                <li key={item.project_id}>
+                  <span className="font-medium">{item.project_name}</span>{' '}
+                  <span className="text-muted-foreground">
+                    → {item.website_name} (
+                    {item.via === 'site' ? 'loaded by the site' : 'same domain'})
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {result.unmatched.length > 0 && (
+            <p className="text-muted-foreground">
+              No match for {result.unmatched.join(', ')}. Link those from each project’s Settings →
+              Analytics, or turn the tracker on there to create a website.
+            </p>
+          )}
+          {result.linked.length === 0 && result.unmatched.length === 0 && (
+            <p className="text-muted-foreground">Every project is already linked.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function SettingsContent() {
   const params = useSearchParams();
@@ -468,6 +538,7 @@ function SettingsContent() {
             UMAMI_FIELDS.map((f) => f.key),
           )}
         </div>
+        {data.analytics.umami_ready && <LinkExistingWebsites />}
       </Section>
 
       <Section
