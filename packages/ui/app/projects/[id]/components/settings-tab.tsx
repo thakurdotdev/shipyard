@@ -42,6 +42,7 @@ import { setQueryData } from '@/lib/use-query';
 import { cn } from '@/lib/utils';
 import { AccessProtectionCard } from './access-protection-card';
 import { AnalyticsCard } from './analytics-card';
+import { useAnalyticsAvailable } from '@/components/deploy/analytics-toggle';
 import { DomainSettingsCard } from './domain-settings-card';
 
 interface SettingsTabProps {
@@ -62,12 +63,17 @@ export function SettingsTab({
   onProjectChange,
 }: SettingsTabProps) {
   const connected = !!(project.github_installation_id && project.github_repo_id);
+  // Analytics is optional: shown once Umami is connected, or while this project still has a
+  // link or tracker from before (so it can be removed).
+  const analyticsAvailable = useAnalyticsAvailable();
+  const showAnalytics =
+    analyticsAvailable === true || !!project.analytics_enabled || !!project.umami_website_id;
   const sections = [
     { id: 'general', label: 'Build & runtime' },
     { id: 'git', label: 'Git' },
     { id: 'domain', label: 'Domain' },
     { id: 'access', label: 'Access' },
-    { id: 'analytics', label: 'Analytics' },
+    ...(showAnalytics ? [{ id: 'analytics', label: 'Analytics' }] : []),
     { id: 'builds', label: 'Build history' },
     { id: 'danger', label: 'Danger zone' },
   ];
@@ -126,15 +132,17 @@ export function SettingsTab({
           projectId={project.id}
           onProtectionChange={(enabled) => applyUpdate({ access_protected: enabled })}
         />
-        <AnalyticsCard
-          projectId={project.id}
-          onAnalyticsChange={(settings) =>
-            applyUpdate({
-              analytics_enabled: settings.enabled,
-              umami_website_id: settings.website_id,
-            })
-          }
-        />
+        {showAnalytics && (
+          <AnalyticsCard
+            projectId={project.id}
+            onAnalyticsChange={(settings) =>
+              applyUpdate({
+                analytics_enabled: settings.enabled,
+                umami_website_id: settings.website_id,
+              })
+            }
+          />
+        )}
         <RetentionSection project={project} onSaved={applyUpdate} />
         <DangerSection
           project={project}
@@ -171,8 +179,9 @@ function useScrollSpy(ids: string[]) {
       if (el) observer.observe(el);
     });
     return () => observer.disconnect();
+    // Again when a section appears later (Analytics, once Umami is known to be connected).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [ids.join(',')]);
   return active;
 }
 
