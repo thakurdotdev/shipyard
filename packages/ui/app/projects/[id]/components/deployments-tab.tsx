@@ -48,7 +48,7 @@ export function DeploymentsTab({
   onActivateBuild: (buildId: string, label?: string) => Promise<void>;
 }) {
   const [filter, setFilter] = useUrlState<Filter>('builds', 'all', FILTERS);
-  const [logsFor, setLogsFor] = useState<BuildWithDeployment | null>(null);
+  const [logsFor, setLogsFor] = useState<string | null>(null);
   const [promoting, setPromoting] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -259,7 +259,7 @@ export function DeploymentsTab({
                     isLive={activeDeployment?.build_id === build.id}
                     rollback={isRollback(build, builds, activeDeployment)}
                     deploymentEvent={deploymentEvent}
-                    onLogs={() => setLogsFor(build)}
+                    onLogs={() => setLogsFor(build.id)}
                     onPromote={() => void promote(build)}
                     promoteDisabled={promoting !== null}
                     onDelete={() => setConfirmDelete([build])}
@@ -287,7 +287,11 @@ export function DeploymentsTab({
         )}
       </Panel>
 
-      <BuildLogsSheet build={logsFor} onOpenChange={(open) => !open && setLogsFor(null)} />
+      <BuildLogsSheet
+        build={builds.find((build) => build.id === logsFor) ?? null}
+        deploymentEvent={deploymentEvent}
+        onOpenChange={(open) => !open && setLogsFor(null)}
+      />
 
       <AlertDialog open={!!confirmDelete} onOpenChange={(open) => !open && setConfirmDelete(null)}>
         <AlertDialogContent>

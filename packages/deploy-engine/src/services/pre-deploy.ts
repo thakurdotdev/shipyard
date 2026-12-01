@@ -3,7 +3,7 @@ import { spawn } from 'child_process';
 import { delimiter, join } from 'path';
 import { appUserEnv, asAppUser, isAppUserEnabled } from './app-user';
 import { Builder } from './build/builder';
-import { LogStreamer } from './build/log-streamer';
+import { createLineWriter, LogStreamer } from './build/log-streamer';
 import { LogService } from './log-service';
 
 /** Migrations can be slow, but a hung command must never block deploys forever. */
@@ -87,19 +87,14 @@ export async function runPreDeployCommand({
   }, timeoutMs);
 
   // Forward output line by line, in order. Lines are batched like build output, so a
-  // chatty migration doesn't cost one request (and one log row) per line.
+  // chatty migration doesn't cost one request per line.
+  const writers: ReturnType<typeof createLineWriter>[] = [];
   const forward = (stream: NodeJS.ReadableStream) => {
-    let pending = '';
+    const writer = createLineWriter((line) => LogStreamer.stream(buildId, '', `${line}\n`, 'info'));
+    writers.push(writer);
     stream.setEncoding('utf8');
-    stream.on('data', (chunk: string) => {
-      pending += chunk;
-      const lines = pending.split('\n');
-      pending = lines.pop() ?? '';
-      for (const line of lines) LogStreamer.stream(buildId, '', `${line}\n`, 'info');
-    });
-    stream.on('end', () => {
-      if (pending) LogStreamer.stream(buildId, '', `${pending}\n`, 'info');
-    });
+    stream.on('data', (chunk: string) => writer.push(chunk));
+    stream.on('end', () => writer.end());
   };
   forward(child.stdout!);
   forward(child.stderr!);
@@ -108,6 +103,7 @@ export async function runPreDeployCommand({
     child.on('error', reject);
     child.on('close', (code) => resolve(code));
   }).finally(() => clearTimeout(timer));
+  for (const writer of writers) writer.end();
   await LogStreamer.ensureFlushed(buildId);
 
   const seconds = ((performance.now() - startedAt) / 1000).toFixed(1);

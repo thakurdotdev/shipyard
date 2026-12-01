@@ -285,7 +285,15 @@ function ProjectDetailsContent() {
             onActivateBuild={activateBuild}
           />
         )}
-        {tab === 'logs' && <LogsTab project={project} />}
+        {tab === 'logs' && (
+          <LogsTab
+            project={project}
+            builds={builds}
+            buildsLoading={buildsQuery.isLoading}
+            activeDeployment={activeDeployment}
+            deploymentEvent={deploymentEvent}
+          />
+        )}
         {tab === 'environment' && (
           <EnvironmentTab
             project={project}

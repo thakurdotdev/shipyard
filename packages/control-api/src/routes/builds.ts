@@ -3,7 +3,7 @@ import { Elysia } from 'elysia';
 import { LogLevel } from '../db/schema';
 import { BuildQueue } from '../queue';
 import { BuildService } from '../services/build-service';
-import { LogService } from '../services/log-service';
+import { LOG_LEVELS, LogService } from '../services/log-service';
 import { ProjectAccessService } from '../services/project-access-service';
 import { EventStreamService } from '../services/event-stream-service';
 
@@ -70,9 +70,12 @@ export const buildsRoutes = new Elysia()
           set.status = 404;
           return { error: 'Build not found' };
         }
-        // `?since=<ISO timestamp>` returns only lines persisted after that
-        // point so clients can backfill what they missed over a flaky transport.
-        const since = (query as { since?: string } | undefined)?.since;
+        // `?after=<seq>` returns only lines saved after that one, so a client can resume
+        // after a dropped stream. `?since=<ISO time>` is the older, inexact form.
+        const { after, since } = (query ?? {}) as { after?: string; since?: string };
+        if (after !== undefined && /^\d+$/.test(after)) {
+          return await LogService.getLogsAfter(id, Number(after));
+        }
         if (since) {
           const ts = new Date(since);
           if (!Number.isNaN(ts.getTime())) {
@@ -138,15 +141,41 @@ export const internalBuildRoutes = new Elysia().group('/builds', (app) =>
         return { error: 'Forbidden' };
       }
     })
-    .post('/:id/logs', async ({ params: { id }, body }) => {
+    .post('/:id/logs', async ({ params: { id }, body, set }) => {
+      // Batches from the engine name each line, so a retried request saves it once.
+      if (body && typeof body === 'object' && 'lines' in body) {
+        const lines = LogService.parseBatch(body);
+        if (typeof lines === 'string') {
+          set.status = 400;
+          return { error: lines };
+        }
+        try {
+          const saved = await LogService.writeBatch(id, lines);
+          return { success: true, saved: saved.length };
+        } catch (error) {
+          // The build was deleted: the engine must stop sending, not retry.
+          if (isMissingBuild(error)) {
+            set.status = 404;
+            return { error: 'Build not found' };
+          }
+          throw error;
+        }
+      }
+      // One unnamed line, as engines before the batch format sent it.
       const { logs, level } = body as { logs: string; level?: LogLevel };
-      // Persist first so the DB is the source of truth, then broadcast with the
-      // real row id/timestamp so clients can de-duplicate on backfill.
-      const row = await LogService.persist(id, logs, level || 'info');
-      EventStreamService.broadcast(id, logs, level || 'info', {
-        id: row.id,
-        timestamp: row.timestamp.toISOString(),
-      });
+      if (typeof logs !== 'string') {
+        set.status = 400;
+        return { error: 'Expected { lines: [...] } or { logs }' };
+      }
+      try {
+        await LogService.write(id, logs, LOG_LEVELS.includes(level as LogLevel) ? level : 'info');
+      } catch (error) {
+        if (isMissingBuild(error)) {
+          set.status = 404;
+          return { error: 'Build not found' };
+        }
+        throw error;
+      }
       return { success: true };
     })
     .put('/:id', async ({ params: { id }, body }) => {
@@ -159,3 +188,11 @@ export const internalBuildRoutes = new Elysia().group('/builds', (app) =>
       return updated;
     }),
 );
+
+/** A log line for a build that no longer exists breaks the foreign key. */
+function isMissingBuild(error: unknown): boolean {
+  const code =
+    (error as { code?: unknown; cause?: { code?: unknown } } | null)?.code ??
+    (error as { cause?: { code?: unknown } } | null)?.cause?.code;
+  return code === '23503';
+}

@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import {
+  ArrowUpRight,
   Copy,
   GitCommitHorizontal,
   Loader2,
@@ -42,7 +44,7 @@ import { StatusDot, TONE_TEXT } from '@/components/ui/status';
 import { commitTitle, formatDuration, timeAgo } from '@/lib/format';
 import type { ActiveDeployment, BuildWithDeployment } from '@/lib/queries';
 import { cn } from '@/lib/utils';
-import { buildStatus, type DeploymentEvent } from '../project-state';
+import { buildStatus, logOutcome, type DeploymentEvent } from '../project-state';
 
 /** Deploying an older build than the live one is a rollback, and is labelled as one. */
 export function isRollback(
@@ -253,28 +255,49 @@ export function DeploymentRow({
 /** One log sheet for a whole list; rows only say which build to show. */
 export function BuildLogsSheet({
   build,
+  deploymentEvent,
   onOpenChange,
 }: {
+  /** The build as the list holds it now, so the sheet follows its status live. */
   build: BuildWithDeployment | null;
+  deploymentEvent?: DeploymentEvent | null;
   onOpenChange: (open: boolean) => void;
 }) {
   return (
     <Sheet open={!!build} onOpenChange={onOpenChange}>
-      <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-[820px]">
+      <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-[860px]">
         {build && (
           <>
-            <SheetHeader className="border-b border-border p-4 pr-12 sm:p-5 sm:pr-12">
+            <SheetHeader className="gap-1 border-b border-border p-4 pr-12 sm:p-5 sm:pr-12">
               <SheetTitle className="truncate text-base">
                 {commitTitle(build.commit_message) ?? 'Manual deploy'}
               </SheetTitle>
-              <SheetDescription className="font-mono text-xs">
-                build {build.id.slice(0, 8)}
-                {build.commit_sha && ` · commit ${build.commit_sha.slice(0, 7)}`} ·{' '}
-                {new Date(build.created_at).toLocaleString()}
+              <SheetDescription className="flex flex-wrap items-center gap-x-1.5 text-xs">
+                <span>Build & deploy log</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono">
+                  {build.id.slice(0, 8)}
+                  {build.commit_sha && ` · ${build.commit_sha.slice(0, 7)}`}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>{new Date(build.created_at).toLocaleString()}</span>
+                <Link
+                  href={`/projects/${build.project_id}?tab=logs&source=build&build=${build.id}`}
+                  scroll={false}
+                  onClick={() => onOpenChange(false)}
+                  className="ml-auto inline-flex items-center gap-1 text-foreground underline-offset-2 hover:underline"
+                >
+                  Open in Logs
+                  <ArrowUpRight className="size-3" />
+                </Link>
               </SheetDescription>
             </SheetHeader>
-            <div className="min-h-0 flex-1 overflow-hidden bg-console font-mono text-xs text-console-foreground">
-              <LogViewer buildId={build.id} />
+            <div className="min-h-0 flex-1">
+              <LogViewer
+                key={build.id}
+                buildId={build.id}
+                outcome={logOutcome(build, deploymentEvent)}
+              />
             </div>
           </>
         )}

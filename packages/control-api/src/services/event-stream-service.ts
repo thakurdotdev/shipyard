@@ -112,7 +112,7 @@ class EventStreamServiceClass {
     buildId: string,
     message: string,
     level: string = 'info',
-    meta: { id?: string; timestamp?: string } = {},
+    meta: { id?: string; seq?: number; timestamp?: string } = {},
   ) {
     deliver(this.buildListeners.get(buildId), 'build_log', {
       buildId,

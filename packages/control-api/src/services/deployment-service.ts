@@ -25,13 +25,28 @@ export const DeploymentService = {
    */
   async activateBuild(projectId: string, buildId: string, options: { notify?: boolean } = {}) {
     const notify = options.notify ?? true;
+    const startedAt = Date.now();
     void GitHubDeploymentStatus.report(buildId, 'deploying');
+    // Every activation (auto-deploy, promote, rollback, redeploy) opens and closes its own
+    // section of the build's log, so a log read later says how each attempt ended.
+    await LogService.tryWrite(buildId, '🚀 Starting deployment\n', 'deploy');
     try {
       const result = await this.runActivation(projectId, buildId);
+      await LogService.tryWrite(
+        buildId,
+        `✅ Live in ${((Date.now() - startedAt) / 1000).toFixed(1)}s\n`,
+        'success',
+      );
       void GitHubDeploymentStatus.report(buildId, 'success');
       if (notify) DeployNotifications.live(buildId);
       return result;
     } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      await LogService.tryWrite(
+        buildId,
+        `❌ Deployment failed: ${reason}\nProduction keeps serving the previous deployment.\n`,
+        'error',
+      );
       void GitHubDeploymentStatus.report(buildId, 'failure', 'Deployment failed');
       if (notify) {
         DeployNotifications.deployFailed(buildId, error instanceof Error ? error.message : '');
@@ -135,8 +150,7 @@ export const DeploymentService = {
               );
               // Pipe to build log stream for real-time UI visibility
               const logMsg = `🌐 ${message}\n`;
-              await LogService.persist(buildId, logMsg, 'deploy');
-              EventStreamService.broadcast(buildId, logMsg, 'deploy');
+              await LogService.tryWrite(buildId, logMsg, 'deploy');
             },
             buildId,
             // The activation below writes the site in one switch (and takes over any
@@ -158,8 +172,7 @@ export const DeploymentService = {
               result.error || 'Domain provisioning failed',
             );
             const failMsg = `❌ Domain provisioning failed: ${result.error || 'Unknown error'}\n`;
-            await LogService.persist(buildId, failMsg, 'error');
-            EventStreamService.broadcast(buildId, failMsg, 'error');
+            await LogService.tryWrite(buildId, failMsg, 'error');
 
             // Store which step failed for retry
             await db
@@ -171,8 +184,7 @@ export const DeploymentService = {
           }
 
           const successMsg = `✅ Domain and SSL provisioned: https://${result.fullDomain}\n`;
-          await LogService.persist(buildId, successMsg, 'success');
-          EventStreamService.broadcast(buildId, successMsg, 'success');
+          await LogService.tryWrite(buildId, successMsg, 'success');
         } catch (error: any) {
           if (
             error.message.includes('Domain provisioning failed') ||
@@ -196,8 +208,7 @@ export const DeploymentService = {
             `Domain provisioning error: ${error.message}`,
           );
           const errMsg = `❌ Domain provisioning error: ${error.message}\n`;
-          await LogService.persist(buildId, errMsg, 'error');
-          EventStreamService.broadcast(buildId, errMsg, 'error');
+          await LogService.tryWrite(buildId, errMsg, 'error');
           throw error;
         }
       } else {
@@ -215,8 +226,7 @@ export const DeploymentService = {
           'Domain already provisioned',
         );
         const logMsg = `🌐 Domain already provisioned (${project.domain})\n`;
-        await LogService.persist(buildId, logMsg, 'info');
-        EventStreamService.broadcast(buildId, logMsg, 'info');
+        await LogService.tryWrite(buildId, logMsg, 'info');
       }
     }
 
@@ -231,9 +241,6 @@ export const DeploymentService = {
       'app_starting',
       'Starting application...',
     );
-    const startingMsg = `🚀 Starting application process...\n`;
-    await LogService.persist(buildId, startingMsg, 'deploy');
-    EventStreamService.broadcast(buildId, startingMsg, 'deploy');
 
     try {
       const subdomain = project.domain

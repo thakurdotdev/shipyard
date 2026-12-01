@@ -44,7 +44,7 @@ export function OverviewTab({
   onActivateBuild: (buildId: string, label?: string) => Promise<void>;
   onRefreshDomain: () => void;
 }) {
-  const [logsFor, setLogsFor] = useState<BuildWithDeployment | null>(null);
+  const [logsFor, setLogsFor] = useState<string | null>(null);
   const liveBuild = builds.find((build) => build.id === activeDeployment?.build_id);
   const recent = builds.slice(0, RECENT);
   const base = `/projects/${project.id}`;
@@ -78,7 +78,7 @@ export function OverviewTab({
                   variant="outline"
                   size="sm"
                   className="shrink-0"
-                  onClick={() => setLogsFor(attempt.build!)}
+                  onClick={() => setLogsFor(attempt.build!.id)}
                 >
                   View logs
                 </Button>
@@ -93,7 +93,7 @@ export function OverviewTab({
           liveBuild={liveBuild}
           busy={state.busy}
           onDeploy={onDeploy}
-          onLogs={setLogsFor}
+          onLogs={(build) => setLogsFor(build.id)}
         />
 
         <Panel>
@@ -126,7 +126,7 @@ export function OverviewTab({
                   isLive={activeDeployment?.build_id === build.id}
                   rollback={isRollback(build, builds, activeDeployment)}
                   deploymentEvent={deploymentEvent}
-                  onLogs={() => setLogsFor(build)}
+                  onLogs={() => setLogsFor(build.id)}
                   onPromote={() =>
                     void onActivateBuild(
                       build.id,
@@ -199,7 +199,11 @@ export function OverviewTab({
         </Panel>
       </aside>
 
-      <BuildLogsSheet build={logsFor} onOpenChange={(open) => !open && setLogsFor(null)} />
+      <BuildLogsSheet
+        build={builds.find((build) => build.id === logsFor) ?? null}
+        deploymentEvent={deploymentEvent}
+        onOpenChange={(open) => !open && setLogsFor(null)}
+      />
     </div>
   );
 }

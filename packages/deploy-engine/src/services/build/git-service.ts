@@ -59,11 +59,12 @@ export const GitService = {
     const report = (message: string) => {
       lastReportAt = performance.now();
       onProgress?.(
-        `[${new Date().toISOString()}] ${message} (${((lastReportAt - startedAt) / 1000).toFixed(1)}s elapsed)`,
+        // Each log line carries its own time, so only the elapsed time is added.
+        `${message} (${((lastReportAt - startedAt) / 1000).toFixed(1)}s elapsed)`,
       );
     };
     // Git can spend time connecting before it emits transfer progress. Keep that
-    // interval visible, and include producer timestamps to expose delayed delivery.
+    // interval visible with a heartbeat line every few seconds.
     const heartbeat = setInterval(() => {
       if (performance.now() - lastReportAt >= 5000) report(`${phase}...`);
     }, 5000);

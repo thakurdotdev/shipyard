@@ -1,146 +1,74 @@
 'use client';
 
-import { Button } from '@/components/ui/button';
-import { api } from '@/lib/api';
-import { LogEntry, LogLevel } from '@/lib/types';
-import { useLogStore } from '@/stores/log-store';
-import { ArrowDownCircle, Loader2 } from 'lucide-react';
-import { UIEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  CheckCircle2,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Copy,
+  Download,
+  Loader2,
+  Trash2,
+  XCircle,
+} from 'lucide-react';
 import { toast } from 'sonner';
-
-import { LogActions } from './log-actions';
-import { LogFilter } from './log-filter';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
+import { copyText } from '@/components/ui/copy-button';
+import { api } from '@/lib/api';
+import {
+  formatElapsed,
+  groupSteps,
+  stepDuration,
+  stepMs,
+  toRows,
+  type LogOutcome,
+  type LogStep,
+} from '@/lib/build-log-steps';
+import type { LogEntry } from '@/lib/types';
+import { cn } from '@/lib/utils';
+import { useLogStore } from '@/stores/log-store';
 import { LogLine } from './log-line';
-import { LogSearch } from './log-search';
 
 /** Stable empty list, so memoised values don't recompute on every render before logs load. */
 const NO_LOGS: LogEntry[] = [];
 
-interface LogViewerProps {
-  buildId: string;
-}
-
-export function LogViewer({ buildId }: LogViewerProps) {
-  const { logs, appendLog, setLogs, mergeLogs, clearLogs } = useLogStore();
-  const logEntries = logs[buildId] ?? NO_LOGS;
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const currentMatchRef = useRef<HTMLDivElement>(null);
-  const [autoScroll, setAutoScroll] = useState(true);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isScrolledToBottom, setIsScrolledToBottom] = useState(true);
-  const [isClearing, setIsClearing] = useState(false);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [currentMatchIndex, setCurrentMatchIndex] = useState(0);
-  const [showSearch, setShowSearch] = useState(false);
-  const [activeFilters, setActiveFilters] = useState<Set<LogLevel>>(new Set());
-
-  // Count errors and warnings
-  const { errorCount, warningCount } = useMemo(() => {
-    let errors = 0;
-    let warnings = 0;
-    for (const entry of logEntries) {
-      if (entry.level === 'error') errors++;
-      if (entry.level === 'warning') warnings++;
-    }
-    return { errorCount: errors, warningCount: warnings };
-  }, [logEntries]);
-
-  // Filter logs by active filters
-  const filteredEntries = useMemo(() => {
-    if (activeFilters.size === 0) return logEntries;
-    return logEntries.filter((entry) => activeFilters.has(entry.level));
-  }, [logEntries, activeFilters]);
-
-  // Find matching lines in filtered entries
-  const matchingIndices = useMemo(() => {
-    if (!searchTerm) return [];
-    return filteredEntries
-      .map((entry, index) => ({ entry, index }))
-      .filter(({ entry }) => entry.message.toLowerCase().includes(searchTerm.toLowerCase()))
-      .map(({ index }) => index);
-  }, [filteredEntries, searchTerm]);
-
-  // Toggle filter
-  const handleToggleFilter = useCallback((level: LogLevel) => {
-    setActiveFilters((prev) => {
-      const next = new Set(prev);
-      if (next.has(level)) {
-        next.delete(level);
-      } else {
-        next.add(level);
-      }
-      return next;
-    });
-  }, []);
-
-  // Navigate to match
-  const goToMatch = useCallback(
-    (index: number) => {
-      if (matchingIndices.length === 0) return;
-      const wrappedIndex =
-        ((index % matchingIndices.length) + matchingIndices.length) % matchingIndices.length;
-      setCurrentMatchIndex(wrappedIndex);
-      setAutoScroll(false);
-    },
-    [matchingIndices],
-  );
-
-  // Scroll to current match
-  useEffect(() => {
-    if (currentMatchRef.current && searchTerm && matchingIndices.length > 0) {
-      currentMatchRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  }, [currentMatchIndex, searchTerm, matchingIndices]);
-
-  // Keyboard shortcut for search
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
-        e.preventDefault();
-        setShowSearch(true);
-      }
-      if (e.key === 'Escape' && showSearch) {
-        setShowSearch(false);
-        setSearchTerm('');
-      }
-      if (e.key === 'Enter' && showSearch && matchingIndices.length > 0) {
-        if (e.shiftKey) {
-          goToMatch(currentMatchIndex - 1);
-        } else {
-          goToMatch(currentMatchIndex + 1);
-        }
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showSearch, matchingIndices, currentMatchIndex, goToMatch]);
-
-  // The socket only connects once the persisted history is loaded, so the
-  // initial fetch can never wipe out lines that arrived over the socket.
+/**
+ * The saved log of one build, kept live while it runs: the history first, then the
+ * stream, with a backfill on every (re)connect so nothing between the two is lost.
+ */
+function useBuildLog(buildId: string) {
+  const { logs, appendLog, setLogs, mergeLogs } = useLogStore();
+  const entries = logs[buildId] ?? NO_LOGS;
+  const [loading, setLoading] = useState(true);
+  // The stream only connects once the history is in, so the fetch can never wipe out
+  // lines that already arrived over it.
   const [historyReady, setHistoryReady] = useState(false);
 
-  // Fetch initial logs (source of truth: DB)
   useEffect(() => {
     let mounted = true;
     setHistoryReady(false);
-    setIsLoading(true);
-    const fetchLogs = async () => {
-      try {
-        const existingLogs = await api.getBuildLogs(buildId);
-        if (mounted && existingLogs) {
-          setLogs(buildId, existingLogs);
-        }
-      } catch (error) {
-        console.error('Failed to fetch logs', error);
-      } finally {
-        if (mounted) {
-          setIsLoading(false);
-          setHistoryReady(true);
-        }
-      }
-    };
-    fetchLogs();
+    setLoading(true);
+    api
+      .getBuildLogs(buildId)
+      .then((history) => mounted && history && setLogs(buildId, history))
+      .catch((error) => console.error('Failed to fetch logs', error))
+      .finally(() => {
+        if (!mounted) return;
+        setLoading(false);
+        setHistoryReady(true);
+      });
     return () => {
       mounted = false;
       // Only this viewer reads the store and it refetches on mount, so drop the lines
@@ -149,217 +77,393 @@ export function LogViewer({ buildId }: LogViewerProps) {
     };
   }, [buildId, setLogs]);
 
-  // SSE stream connection (history-first, with backfill on every connect)
   useEffect(() => {
     if (!historyReady) return;
-
-    // Backfill anything persisted between the history fetch and the stream connect
-    // (and anything missed across reconnects). Merges by id so live lines are
-    // never rendered twice.
     const backfill = async () => {
       try {
-        const entries = useLogStore.getState().logs[buildId] || [];
-        const last = entries[entries.length - 1];
-        if (!last?.timestamp) return;
-        const missing = await api.getBuildLogsSince(buildId, last.timestamp);
-        if (missing && missing.length > 0) {
-          mergeLogs(buildId, missing);
-        }
+        // Resume after the newest saved line held. With none held yet (the log was empty
+        // when the history loaded), that is everything saved since.
+        const held = useLogStore.getState().logs[buildId] || [];
+        const lastSeq = held.reduce((max, entry) => Math.max(max, entry.seq ?? 0), 0);
+        const missing = await api.getBuildLogsAfter(buildId, lastSeq);
+        if (missing?.length) mergeLogs(buildId, missing);
       } catch {
-        // Non-fatal: the next reconnect or manual refresh will pick these up.
+        // Non-fatal: the next reconnect picks these up.
       }
     };
-
-    const streamUrl = api.getBuildLogsStreamUrl(buildId);
-    const es = new EventSource(streamUrl, { withCredentials: true });
-
-    es.onopen = () => {
-      console.log(`[LogViewer] SSE connected for build: ${buildId}`);
-      void backfill();
-    };
-
+    const es = new EventSource(api.getBuildLogsStreamUrl(buildId), { withCredentials: true });
+    es.onopen = () => void backfill();
     const onBuildLog = (event: MessageEvent) => {
       try {
         const message = JSON.parse(event.data);
         if (message.buildId === buildId) {
           appendLog(buildId, message.data, message.level || 'info', {
             id: message.id,
+            seq: message.seq,
             timestamp: message.timestamp,
           });
         }
-      } catch (err) {
-        console.error('[LogViewer] Failed to parse SSE build_log:', err);
+      } catch {
+        // Ignore malformed messages.
       }
     };
-
     es.addEventListener('build_log', onBuildLog);
-
-    es.onerror = (err) => {
-      console.warn('[LogViewer] SSE error, reconnecting automatically:', err);
-    };
-
     return () => {
       es.removeEventListener('build_log', onBuildLog);
       es.close();
     };
   }, [buildId, historyReady, appendLog, mergeLogs]);
 
-  // Auto-scroll effect
+  return { entries, loading };
+}
+
+/** Re-renders every second while `active`, for durations that are still counting. */
+function useTicker(active: boolean) {
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (autoScroll && scrollRef.current && !searchTerm) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    if (!active) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return now;
+}
+
+const STEP_ICON = {
+  done: <CheckCircle2 className="size-3.5 text-emerald-400" aria-hidden="true" />,
+  running: <Loader2 className="size-3.5 animate-spin text-sky-300" aria-hidden="true" />,
+  failed: <XCircle className="size-3.5 text-red-400" aria-hidden="true" />,
+};
+
+const STEP_STATE_LABEL = { done: 'finished', running: 'running', failed: 'failed' };
+
+const toolButton =
+  'inline-grid size-7 cursor-pointer place-items-center rounded-md text-console-muted outline-none transition-colors hover:bg-console-surface hover:text-console-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40';
+
+interface LogViewerProps {
+  buildId: string;
+  /** How the deployment stands, which decides the state of its last step. */
+  outcome: LogOutcome;
+}
+
+/**
+ * A deployment's log split into steps (clone, install, build, deploy), each with its state
+ * and time. Finished steps fold away; the running or failed one opens on its own.
+ */
+export function LogViewer({ buildId, outcome }: LogViewerProps) {
+  const { entries, loading } = useBuildLog(buildId);
+  const rows = useMemo(() => toRows(entries), [entries]);
+  const steps = useMemo(() => groupSteps(rows, outcome), [rows, outcome]);
+  const now = useTicker(outcome === 'running');
+
+  const [filter, setFilter] = useState('');
+  const [errorsOnly, setErrorsOnly] = useState(false);
+  /** Steps the user opened or closed; the rest follow {@link autoOpen}. */
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const [following, setFollowing] = useState(outcome !== 'done');
+  const [clearing, setClearing] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const filterRef = useRef<HTMLInputElement>(null);
+
+  // A step that opened because it was running stays open when it finishes, so the
+  // output someone is watching doesn't fold away under them.
+  // Only the newest step opens on its own: an earlier failed release is history.
+  const latest = steps[steps.length - 1];
+  const autoOpen = (step: LogStep) => step === latest && step.state !== 'done';
+
+  useEffect(() => {
+    const opened = steps.filter((step) => autoOpen(step) && toggled[step.id] === undefined);
+    if (opened.length) {
+      setToggled((prev) => ({
+        ...prev,
+        ...Object.fromEntries(opened.map((step) => [step.id, true])),
+      }));
     }
-  }, [filteredEntries, autoScroll, searchTerm]);
+  }, [steps, toggled]);
 
-  const handleScroll = (e: UIEvent<HTMLDivElement>) => {
-    const target = e.currentTarget;
-    const isAtBottom = Math.abs(target.scrollHeight - target.scrollTop - target.clientHeight) < 20;
-    setIsScrolledToBottom(isAtBottom);
-    if (autoScroll && !isAtBottom) setAutoScroll(false);
-    else if (!autoScroll && isAtBottom) setAutoScroll(true);
+  const needle = filter.trim().toLowerCase();
+  const narrowing = needle !== '' || errorsOnly;
+  const visible = useMemo(
+    () =>
+      steps
+        .map((step) => ({
+          step,
+          rows: narrowing
+            ? step.rows.filter(
+                (row) =>
+                  (!errorsOnly || row.level === 'error') &&
+                  (!needle || row.text.toLowerCase().includes(needle)),
+              )
+            : step.rows,
+        }))
+        .filter(({ rows }) => !narrowing || rows.length > 0),
+    [steps, narrowing, errorsOnly, needle],
+  );
+
+  const errorCount = steps.reduce((sum, step) => sum + step.errors, 0);
+  const isOpen = (step: LogStep) => narrowing || (toggled[step.id] ?? autoOpen(step));
+  const allOpen = steps.length > 0 && steps.every(isOpen);
+
+  const scrollToEnd = () => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   };
 
-  const handleCopy = () => {
-    const textContent = filteredEntries.map((e) => e.message).join('');
-    navigator.clipboard.writeText(textContent);
-    toast.success('Logs copied to clipboard');
-  };
+  useLayoutEffect(() => {
+    if (following) scrollToEnd();
+  }, [rows, following, toggled]);
 
-  const handleDownload = () => {
-    const textContent = filteredEntries
-      .map((e) => `[${new Date(e.timestamp).toISOString()}] ${e.message}`)
-      .join('');
-    const blob = new Blob([textContent], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `build-${buildId}.log`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'f') {
+        event.preventDefault();
+        filterRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const plainText = (withTime: boolean) =>
+    rows
+      .map((row) => (withTime ? `[${new Date(row.time).toISOString()}] ${row.text}` : row.text))
+      .join('\n');
+
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([plainText(true)], { type: 'text/plain' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `build-${buildId.slice(0, 8)}.log`;
+    link.click();
     URL.revokeObjectURL(url);
   };
 
-  const handleClearLogs = async () => {
-    setIsClearing(true);
+  const clear = async () => {
+    setClearing(true);
     try {
       await api.clearBuildLogs(buildId);
-      clearLogs(buildId);
+      useLogStore.getState().clearLogs(buildId);
       toast.success('Logs cleared');
     } catch {
-      toast.error('Failed to clear logs');
+      toast.error('Could not clear the logs');
     } finally {
-      setIsClearing(false);
+      setClearing(false);
     }
   };
 
-  const handleRefresh = async () => {
-    setIsRefreshing(true);
-    try {
-      const freshLogs = await api.getBuildLogs(buildId);
-      if (freshLogs) {
-        setLogs(buildId, freshLogs);
-        toast.success('Logs refreshed');
-      }
-    } catch {
-      toast.error('Failed to refresh logs');
-    } finally {
-      setIsRefreshing(false);
-    }
-  };
+  // The sum of the steps, so a build released again weeks later doesn't count the weeks.
+  const total = steps.length
+    ? formatElapsed(steps.reduce((sum, step) => sum + stepMs(step, now), 0))
+    : '';
 
   return (
-    <div className="flex flex-col h-full bg-console text-console-foreground overflow-hidden border border-console-border rounded-2xl relative">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between px-3 sm:px-4 py-2 border-b border-console-border bg-console-surface/50 shrink-0 gap-2">
-        <div className="flex items-center gap-2 sm:gap-3">
-          <span className="text-[11px] font-medium text-console-muted uppercase tracking-[0.14em]">
-            Build Logs
-          </span>
-          {isLoading && <Loader2 className="w-3 h-3 animate-spin text-console-muted" />}
-          <span className="text-xs text-console-muted">{filteredEntries.length} lines</span>
-        </div>
-
-        <div className="flex items-center gap-1 sm:gap-2 flex-wrap">
-          {/* Log level filters */}
-          <LogFilter
-            errorCount={errorCount}
-            warningCount={warningCount}
-            activeFilters={activeFilters}
-            onToggleFilter={handleToggleFilter}
-          />
-
-          <div className="w-px h-4 bg-console-border hidden sm:block" />
-
-          {/* Search */}
-          {showSearch ? (
-            <LogSearch
-              searchTerm={searchTerm}
-              setSearchTerm={(term) => {
-                setSearchTerm(term);
-                setCurrentMatchIndex(0);
-              }}
-              matchCount={matchingIndices.length}
-              currentMatchIndex={currentMatchIndex}
-              onPrevMatch={() => goToMatch(currentMatchIndex - 1)}
-              onNextMatch={() => goToMatch(currentMatchIndex + 1)}
-              onClose={() => {
-                setShowSearch(false);
-                setSearchTerm('');
-              }}
-            />
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-console text-console-foreground">
+      <div className="flex flex-wrap items-center gap-2 border-b border-console-border px-3 py-2">
+        <span
+          className={cn(
+            'inline-flex items-center gap-1.5 text-xs',
+            outcome === 'running'
+              ? 'text-sky-300'
+              : outcome === 'failed'
+                ? 'text-red-400'
+                : 'text-console-muted',
+          )}
+        >
+          {outcome === 'running' ? (
+            <span className="size-1.5 animate-pulse rounded-full bg-sky-300" />
           ) : (
-            <LogActions
-              onCopy={handleCopy}
-              onDownload={handleDownload}
-              onClear={handleClearLogs}
-              onOpenSearch={() => setShowSearch(true)}
-              onRefresh={handleRefresh}
-              isClearing={isClearing}
-              isRefreshing={isRefreshing}
-              disabled={filteredEntries.length === 0}
-            />
+            STEP_ICON[outcome]
+          )}
+          {outcome === 'running' ? 'Live' : outcome === 'failed' ? 'Failed' : 'Finished'}
+          {total && <span className="text-console-muted tabular-nums">· {total}</span>}
+        </span>
+        {loading && <Loader2 className="size-3 animate-spin text-console-muted" />}
+
+        <input
+          ref={filterRef}
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+          onKeyDown={(event) => event.key === 'Escape' && setFilter('')}
+          placeholder="Filter lines"
+          aria-label="Filter log lines"
+          spellCheck={false}
+          className="ml-auto h-7 w-32 min-w-0 rounded-md border border-console-border bg-console-surface px-2 font-mono text-xs text-console-foreground outline-none placeholder:text-console-muted focus:border-white/25 sm:w-44"
+        />
+        {errorCount > 0 && (
+          <button
+            type="button"
+            aria-pressed={errorsOnly}
+            onClick={() => setErrorsOnly((value) => !value)}
+            className={cn(
+              'h-7 cursor-pointer rounded-md border px-2 font-mono text-xs transition-colors',
+              errorsOnly
+                ? 'border-red-400/40 bg-red-400/10 text-red-300'
+                : 'border-console-border text-console-muted hover:text-console-foreground',
+            )}
+          >
+            {errorCount} error{errorCount === 1 ? '' : 's'}
+          </button>
+        )}
+
+        <div className="flex items-center">
+          <button
+            type="button"
+            className={toolButton}
+            disabled={steps.length === 0 || narrowing}
+            onClick={() => setToggled(Object.fromEntries(steps.map((step) => [step.id, !allOpen])))}
+            title={allOpen ? 'Collapse all steps' : 'Expand all steps'}
+            aria-label={allOpen ? 'Collapse all steps' : 'Expand all steps'}
+          >
+            {allOpen ? (
+              <ChevronsDownUp className="size-3.5" />
+            ) : (
+              <ChevronsUpDown className="size-3.5" />
+            )}
+          </button>
+          <button
+            type="button"
+            className={toolButton}
+            disabled={rows.length === 0}
+            onClick={() => void copyText(plainText(false), 'Log copied')}
+            title="Copy log"
+            aria-label="Copy log"
+          >
+            <Copy className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            className={toolButton}
+            disabled={rows.length === 0}
+            onClick={download}
+            title="Download log"
+            aria-label="Download log"
+          >
+            <Download className="size-3.5" />
+          </button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <button
+                type="button"
+                className={toolButton}
+                disabled={rows.length === 0 || clearing || outcome === 'running'}
+                title="Delete this log"
+                aria-label="Delete this log"
+              >
+                {clearing ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="size-3.5" />
+                )}
+              </button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete this deployment’s log?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Every line of its build and deploy output is removed. The build itself stays.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  onClick={() => void clear()}
+                >
+                  Delete log
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      </div>
+
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={scrollRef}
+          onScroll={(event) => {
+            const el = event.currentTarget;
+            setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
+          }}
+          className="h-full overflow-auto overscroll-contain pb-3 font-mono text-xs leading-5"
+          role="log"
+          aria-live="off"
+          aria-label="Deployment log"
+        >
+          {visible.length === 0 ? (
+            <p className="px-4 py-12 text-center text-sm text-console-muted">
+              {loading
+                ? 'Loading the log…'
+                : narrowing
+                  ? 'No lines match.'
+                  : outcome === 'running'
+                    ? 'Waiting for the build to start…'
+                    : 'This deployment has no log lines.'}
+            </p>
+          ) : (
+            visible.map(({ step, rows: stepRows }) => {
+              const open = isOpen(step);
+              return (
+                <section key={step.id} aria-label={step.title}>
+                  <h3 className="sticky top-0 z-10 border-b border-console-border bg-console">
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      disabled={narrowing}
+                      onClick={() => setToggled((prev) => ({ ...prev, [step.id]: !open }))}
+                      className="flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left font-sans text-[13px] outline-none hover:bg-console-surface/60 focus-visible:bg-console-surface disabled:cursor-default"
+                    >
+                      <ChevronRight
+                        className={cn(
+                          'size-3.5 shrink-0 text-console-muted transition-transform',
+                          open && 'rotate-90',
+                        )}
+                        aria-hidden="true"
+                      />
+                      {STEP_ICON[step.state]}
+                      <span
+                        className={cn('font-medium', step.state === 'failed' && 'text-red-300')}
+                      >
+                        {step.title}
+                      </span>
+                      <span className="sr-only">{STEP_STATE_LABEL[step.state]}</span>
+                      {step.errors > 0 && (
+                        <span className="rounded bg-red-400/10 px-1.5 font-mono text-[11px] text-red-300">
+                          {step.errors} error{step.errors === 1 ? '' : 's'}
+                        </span>
+                      )}
+                      <span className="ml-auto font-mono text-[11px] text-console-muted tabular-nums">
+                        {narrowing
+                          ? `${stepRows.length} of ${step.rows.length} lines`
+                          : `${step.rows.length} line${step.rows.length === 1 ? '' : 's'}`}
+                      </span>
+                      <span className="w-14 text-right font-mono text-[11px] text-console-muted tabular-nums">
+                        {stepDuration(step.startedAt, step.endedAt, now)}
+                      </span>
+                    </button>
+                  </h3>
+                  {open && (
+                    <div className="py-1.5">
+                      {stepRows.map((row) => (
+                        <LogLine key={row.key} row={row} />
+                      ))}
+                    </div>
+                  )}
+                </section>
+              );
+            })
           )}
         </div>
-      </div>
 
-      {/* Log Content */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto py-1 px-4" onScroll={handleScroll}>
-        {filteredEntries.length > 0 ? (
-          filteredEntries.map((entry, idx) => {
-            const matchIdx = matchingIndices.indexOf(idx);
-            const isCurrentMatch = matchIdx === currentMatchIndex && searchTerm !== '';
-            return (
-              <LogLine
-                key={entry.id || idx}
-                entry={entry}
-                searchTerm={searchTerm}
-                isCurrentMatch={isCurrentMatch}
-                lineRef={isCurrentMatch ? currentMatchRef : undefined}
-              />
-            );
-          })
-        ) : (
-          <div className="flex items-center justify-center h-full text-console-muted text-sm">
-            {isLoading
-              ? 'Loading logs...'
-              : activeFilters.size > 0
-                ? 'No matching logs'
-                : 'Waiting for logs...'}
-          </div>
+        {!following && outcome === 'running' && (
+          <button
+            type="button"
+            onClick={() => (setFollowing(true), scrollToEnd())}
+            className="absolute right-4 bottom-3 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-console-border bg-console-surface px-3 py-1 text-xs text-console-foreground shadow-lg hover:border-white/25"
+          >
+            <ArrowDown className="size-3" />
+            Jump to latest
+          </button>
         )}
       </div>
-
-      {/* Floating Scroll to Bottom Button */}
-      {!autoScroll && !isScrolledToBottom && (
-        <Button
-          size="sm"
-          className="absolute right-6 bottom-6 border border-console-border bg-console-surface text-console-foreground shadow-lg hover:bg-console-surface/80"
-          onClick={() => setAutoScroll(true)}
-        >
-          <ArrowDownCircle className="w-4 h-4" />
-        </Button>
-      )}
     </div>
   );
 }

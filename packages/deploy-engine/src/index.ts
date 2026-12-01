@@ -2,6 +2,7 @@ import { hasInternalToken, platformListenHost } from '@shipyard/config';
 import { Elysia, t } from 'elysia';
 import { syncPlatformInfo } from './services/platform-sync';
 import { DeployService } from './services/deploy-service';
+import { LogStreamer } from './services/build/log-streamer';
 import { NginxService } from './services/nginx-service';
 import { parseSiteAnalytics, type SiteAnalytics } from './services/site-analytics';
 import { SSLService } from './services/ssl-service';
@@ -123,6 +124,10 @@ const app = new Elysia()
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : String(e);
         return new Response(message, { status: 500 });
+      } finally {
+        // Everything this release logged is delivered before the Control API, which waits
+        // for this answer, writes its own outcome line after it.
+        await LogStreamer.ensureFlushed(buildId);
       }
     },
     {

@@ -87,15 +87,9 @@ export const api = {
   getBuildLogs: (buildId: string) =>
     request<LogEntry[]>(`/builds/${id(buildId)}/logs`, 'Failed to fetch build logs'),
 
-  /**
-   * Fetch only the lines persisted after `since` (ISO timestamp). Used to
-   * backfill lines missed over a flaky transport (e.g. polling reconnects).
-   */
-  getBuildLogsSince: (buildId: string, since: string) =>
-    request<LogEntry[]>(
-      `/builds/${id(buildId)}/logs?since=${id(since)}`,
-      'Failed to fetch build logs',
-    ),
+  /** Lines saved after position `seq`: exact, for resuming a dropped stream. */
+  getBuildLogsAfter: (buildId: string, seq: number) =>
+    request<LogEntry[]>(`/builds/${id(buildId)}/logs?after=${seq}`, 'Failed to fetch build logs'),
 
   clearBuildLogs: (buildId: string) =>
     request<any>(`/builds/${id(buildId)}/logs`, 'Failed to clear build logs', {

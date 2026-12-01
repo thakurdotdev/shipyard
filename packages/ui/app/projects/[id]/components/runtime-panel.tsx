@@ -102,7 +102,7 @@ export function RuntimePanel({ project }: { project: Project }) {
         <Button variant="outline" size="sm" asChild>
           <Link href={`/projects/${project.id}?tab=logs`} scroll={false}>
             <ScrollText />
-            Logs
+            Runtime logs
           </Link>
         </Button>
         <Button

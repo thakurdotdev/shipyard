@@ -48,7 +48,9 @@ describe('repository clone diagnostics', () => {
       expect(await readFile(join(target, 'server', 'index.ts'), 'utf8')).toBe('server');
       expect(messages.some((message) => message.includes('Repository directory prepared in'))).toBe(true);
       expect(messages.some((message) => message.includes('Git clone completed in'))).toBe(true);
-      expect(messages.every((message) => /^\[\d{4}-\d{2}-\d{2}T/.test(message))).toBe(true);
+      // The log stamps each line itself, so messages carry only the elapsed time.
+      expect(messages.every((message) => /\(\d+\.\ds elapsed\)$/.test(message))).toBe(true);
+      expect(messages.some((message) => message.startsWith('['))).toBe(false);
     }
   });
 

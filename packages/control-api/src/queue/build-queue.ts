@@ -1,7 +1,7 @@
 import { config } from '@shipyard/config';
 import { Queue, QueueEvents, Job } from 'bullmq';
 import { QUEUE_CONFIG } from './config';
-import { EventStreamService } from '../services/event-stream-service';
+import { LogService } from '../services/log-service';
 import { AppType } from '../config/framework-config';
 import { selectSupersededJobs, type QueuedBuildJob } from './supersede';
 
@@ -98,29 +98,19 @@ export const BuildQueue = {
   setupEventListeners(): void {
     if (!queueEvents) return;
 
-    queueEvents.on('waiting', async ({ jobId }) => {
-      const job = await this.getJob(jobId);
-      if (job) {
-        const position = await this.getJobPosition(jobId);
-        const stats = await this.getStats();
-
-        EventStreamService.broadcast(
-          job.data.build_id,
-          `🔄 Build queued (position ${position} of ${stats.waiting + stats.active})\n`,
-          'info',
-        );
-      }
-    });
-
+    // The queue position is written when the build is queued (BuildService.triggerBuild).
+    // Lines here are saved too, so they survive a reload instead of only flashing past.
     queueEvents.on('active', async ({ jobId }) => {
       const job = await this.getJob(jobId);
-      if (job) {
-        EventStreamService.broadcast(
-          job.data.build_id,
-          `🚀 Build started - worker picked up the job\n`,
-          'info',
-        );
-      }
+      if (!job) return;
+      const waitedMs = (job.processedOn ?? Date.now()) - job.timestamp;
+      // A build that started at once already says so; only a wait is worth a line.
+      if (waitedMs < 2000) return;
+      await LogService.tryWrite(
+        job.data.build_id,
+        `▶️ Build started after waiting ${Math.round(waitedMs / 1000)}s in the queue\n`,
+        'info',
+      );
     });
 
     queueEvents.on('completed', async ({ jobId }) => {
@@ -137,9 +127,9 @@ export const BuildQueue = {
     queueEvents.on('stalled', async ({ jobId }) => {
       const job = await this.getJob(jobId);
       if (job) {
-        EventStreamService.broadcast(
+        await LogService.tryWrite(
           job.data.build_id,
-          `⚠️ Build stalled - will be retried\n`,
+          `⚠️ The build worker stopped responding; the build will be retried\n`,
           'warning',
         );
       }
