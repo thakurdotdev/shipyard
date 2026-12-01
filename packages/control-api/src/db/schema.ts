@@ -1,4 +1,5 @@
 import {
+  bigserial,
   index,
   integer,
   pgTable,
@@ -278,12 +279,16 @@ export const buildLogs = pgTable(
       .notNull(),
     level: varchar('level', { length: 20 }).notNull(), // 'info' | 'warning' | 'error' | 'success' | 'deploy'
     message: text('message').notNull(),
+    /** When the line was written (by the engine for build output), shown next to it. */
     timestamp: timestamp('timestamp').defaultNow().notNull(),
+    /** Order the lines were saved in: the order to show them, and the cursor to resume from. */
+    seq: bigserial('seq', { mode: 'number' }).notNull(),
   },
   (table) => {
     return {
       buildIdIdx: index('build_logs_build_id_idx').on(table.build_id),
       timestampIdx: index('build_logs_timestamp_idx').on(table.build_id, table.timestamp),
+      seqIdx: index('build_logs_seq_idx').on(table.build_id, table.seq),
     };
   },
 );

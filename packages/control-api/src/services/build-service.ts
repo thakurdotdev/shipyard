@@ -89,21 +89,21 @@ export const BuildService = {
           const totalInQueue = stats.waiting + stats.active;
 
           if (position > 0) {
-            await LogService.persist(
+            await LogService.tryWrite(
               build.id,
               `🔄 Build queued (position ${position} of ${totalInQueue})\n`,
               'info',
             );
 
             if (stats.active > 0) {
-              await LogService.persist(
+              await LogService.tryWrite(
                 build.id,
                 `⏳ Waiting for ${stats.active} active build(s) to complete...\n`,
                 'info',
               );
             }
           } else {
-            await LogService.persist(
+            await LogService.tryWrite(
               build.id,
               `🚀 Build starting immediately (no queue)\n`,
               'info',
@@ -160,15 +160,14 @@ export const BuildService = {
         : `build #${newer.id.slice(0, 8)}`;
       for (const build of cancelled) {
         const message = `⏭️ Skipped: superseded by newer ${replacement} before this build started\n`;
-        await LogService.persist(build.id, message, 'info');
-        EventStreamService.broadcast(build.id, message, 'info');
+        await LogService.tryWrite(build.id, message, 'info');
         EventStreamService.broadcastBuildUpdate(build.project_id, build);
         void GitHubDeploymentStatus.report(build.id, 'superseded', `Superseded by ${replacement}`);
       }
 
       if (cancelled.length > 0) {
         const plural = cancelled.length === 1 ? 'build' : 'builds';
-        await LogService.persist(
+        await LogService.tryWrite(
           newer.id,
           `⏭️ Replaced ${cancelled.length} older queued ${plural} for this project\n`,
           'info',

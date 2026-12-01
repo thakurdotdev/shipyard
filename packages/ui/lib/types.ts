@@ -202,6 +202,8 @@ export interface LogEntry {
   level: LogLevel;
   message: string;
   timestamp: string;
+  /** Save order on the server; absent only from Control APIs before it existed. */
+  seq?: number;
 }
 
 // Infrastructure Services

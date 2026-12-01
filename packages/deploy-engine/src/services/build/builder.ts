@@ -22,7 +22,7 @@ import {
 } from '../../utils/go';
 import { GitService, isCommitSha, isSafeBranchName } from './git-service';
 import { WorkerGitHubService } from './github-service';
-import { LogStreamer } from './log-streamer';
+import { createLineWriter, LogStreamer } from './log-streamer';
 import { getStaticDirectory } from '../static-site';
 
 /**
@@ -448,7 +448,7 @@ export const Builder = {
       // Timeout to prevent indefinite hangs
       const timeout = setTimeout(() => {
         console.error(`[Builder] Command timed out after ${TIMEOUT_MS / 1000}s: ${bunCommand}`);
-        LogStreamer.stream(buildId, projectId, `\n❌ Command timed out after 5 minutes\n`, 'error');
+        LogStreamer.stream(buildId, projectId, `❌ Command timed out after 5 minutes\n`, 'error');
         try {
           if (isAppUserEnabled()) child.kill('SIGTERM');
           else process.kill(-child.pid!, 'SIGKILL');
@@ -458,15 +458,17 @@ export const Builder = {
         reject(new Error(`Command timed out after 5 minutes: ${bunCommand}`));
       }, TIMEOUT_MS);
 
-      child.stdout.on('data', (data) => {
-        LogStreamer.stream(buildId, projectId, data.toString());
-      });
-
-      child.stderr.on('data', (data) => {
-        LogStreamer.stream(buildId, projectId, data.toString());
-      });
+      // Whole lines only: a chunk can end mid-line, and stdout and stderr interleave.
+      const out = createLineWriter((line) => LogStreamer.stream(buildId, projectId, `${line}\n`));
+      const err = createLineWriter((line) => LogStreamer.stream(buildId, projectId, `${line}\n`));
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', (chunk: string) => out.push(chunk));
+      child.stderr.on('data', (chunk: string) => err.push(chunk));
 
       child.on('close', (code) => {
+        out.end();
+        err.end();
         clearTimeout(timeout);
         if (code === 0) {
           resolve();

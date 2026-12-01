@@ -81,10 +81,11 @@ function useBuildLog(buildId: string) {
     if (!historyReady) return;
     const backfill = async () => {
       try {
+        // Resume after the newest saved line held. With none held yet (the log was empty
+        // when the history loaded), that is everything saved since.
         const held = useLogStore.getState().logs[buildId] || [];
-        const last = held[held.length - 1];
-        if (!last?.timestamp) return;
-        const missing = await api.getBuildLogsSince(buildId, last.timestamp);
+        const lastSeq = held.reduce((max, entry) => Math.max(max, entry.seq ?? 0), 0);
+        const missing = await api.getBuildLogsAfter(buildId, lastSeq);
         if (missing?.length) mergeLogs(buildId, missing);
       } catch {
         // Non-fatal: the next reconnect picks these up.
@@ -98,6 +99,7 @@ function useBuildLog(buildId: string) {
         if (message.buildId === buildId) {
           appendLog(buildId, message.data, message.level || 'info', {
             id: message.id,
+            seq: message.seq,
             timestamp: message.timestamp,
           });
         }
