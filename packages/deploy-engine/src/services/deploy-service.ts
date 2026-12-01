@@ -136,7 +136,7 @@ export const DeployService = {
     }
 
     // Step 1: Verify artifact exists (pre-built fast path directory or remote tarball)
-    await LogService.step(buildId, 'Starting deployment activation');
+    await LogService.step(buildId, 'Preparing release');
     await LogService.detail(buildId, `Project: ${projectId}`);
     await LogService.detail(buildId, `Framework: ${appType}`);
 
@@ -350,10 +350,6 @@ export const DeployService = {
     await retry(() => this.updateSymlink(paths.projectDir, effectiveExtractDir, buildId), {
       name: 'symlink update',
     });
-
-    // Final success
-    await LogService.step(buildId, 'Deployment complete');
-    await LogService.success(buildId, 'Your application is now live! 🎉');
 
     // Lets the Control API know whether a process (and its port) backs this deployment.
     return { success: true, hosting: directStatic ? ('static' as const) : ('process' as const) };
@@ -775,6 +771,8 @@ export const DeployService = {
     const deadline = Date.now() + maxWaitMs;
     let attempts = 0;
     let lastResult = 'No response received';
+    /** What the log shows while waiting; `lastResult` keeps the full diagnosis for errors. */
+    let progressNote = lastResult;
     let lastReportedResult = '';
 
     while (Date.now() < deadline) {
@@ -788,7 +786,10 @@ export const DeployService = {
         const matchesBuild = expectedBody === undefined || (await res.text()) === expectedBody;
         if (expectedBody === undefined) await res.body?.cancel();
         lastResult = `HTTP ${res.status}${res.headers.get('server') ? ` from ${res.headers.get('server')}` : ''}`;
+        progressNote = lastResult;
         if (res.ok && !matchesBuild) {
+          // Normal for a moment after the switch, until Nginx reloads.
+          progressNote = 'still serving the previous build, waiting for Nginx to switch over';
           lastResult +=
             "; response does not match this build's index.html (an old process or stale Nginx config may be serving the port)";
         } else if (res.status === 403) {
@@ -804,13 +805,11 @@ export const DeployService = {
         }
       } catch (error) {
         lastResult = `Request failed: ${error instanceof Error ? error.message : String(error)}`;
+        progressNote = 'not answering yet';
       }
-      if (buildId && lastResult !== lastReportedResult) {
-        await LogService.progress(
-          buildId,
-          `Readiness probe ${domain ? `for ${domain}` : `on port ${port}`}: ${lastResult}`,
-        );
-        lastReportedResult = lastResult;
+      if (buildId && progressNote !== lastReportedResult) {
+        await LogService.progress(buildId, `${domain ? domain : `Port ${port}`}: ${progressNote}`);
+        lastReportedResult = progressNote;
       }
 
       await new Promise((r) =>

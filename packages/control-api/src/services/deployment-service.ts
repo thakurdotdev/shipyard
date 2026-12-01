@@ -2,7 +2,7 @@ import { config } from '@shipyard/config';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { deployments, projects } from '../db/schema';
-import type { DeploymentStatus } from '../db/schema';
+import type { DeploymentStatus, LogLevel } from '../db/schema';
 import { EnvService } from './env-service';
 import { DomainService, provisionMatches } from './domain-service';
 import { domainAliases, siteNameFor } from './domain-names';
@@ -17,6 +17,16 @@ import { deployEngineFetch } from './deploy-engine-client';
 
 const IS_PLATFORM_PROD = config.isProduction;
 
+/** Saves a line to the build's log and streams it to anyone watching. */
+async function logToBuild(buildId: string, message: string, level: LogLevel) {
+  try {
+    await LogService.persist(buildId, message, level);
+    EventStreamService.broadcast(buildId, message, level);
+  } catch (error) {
+    console.error(`[DeploymentService] Could not write to the log of build ${buildId}:`, error);
+  }
+}
+
 export const DeploymentService = {
   /** Puts a build live (auto-deploy, redeploy or rollback) and reports it on GitHub. */
   /**
@@ -25,13 +35,28 @@ export const DeploymentService = {
    */
   async activateBuild(projectId: string, buildId: string, options: { notify?: boolean } = {}) {
     const notify = options.notify ?? true;
+    const startedAt = Date.now();
     void GitHubDeploymentStatus.report(buildId, 'deploying');
+    // Every activation (auto-deploy, promote, rollback, redeploy) opens and closes its own
+    // section of the build's log, so a log read later says how each attempt ended.
+    await logToBuild(buildId, '🚀 Starting deployment\n', 'deploy');
     try {
       const result = await this.runActivation(projectId, buildId);
+      await logToBuild(
+        buildId,
+        `✅ Live in ${((Date.now() - startedAt) / 1000).toFixed(1)}s\n`,
+        'success',
+      );
       void GitHubDeploymentStatus.report(buildId, 'success');
       if (notify) DeployNotifications.live(buildId);
       return result;
     } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      await logToBuild(
+        buildId,
+        `❌ Deployment failed: ${reason}\nProduction keeps serving the previous deployment.\n`,
+        'error',
+      );
       void GitHubDeploymentStatus.report(buildId, 'failure', 'Deployment failed');
       if (notify) {
         DeployNotifications.deployFailed(buildId, error instanceof Error ? error.message : '');
@@ -231,9 +256,6 @@ export const DeploymentService = {
       'app_starting',
       'Starting application...',
     );
-    const startingMsg = `🚀 Starting application process...\n`;
-    await LogService.persist(buildId, startingMsg, 'deploy');
-    EventStreamService.broadcast(buildId, startingMsg, 'deploy');
 
     try {
       const subdomain = project.domain
