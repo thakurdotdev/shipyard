@@ -3,9 +3,11 @@
 import { Button } from '@/components/ui/button';
 import { authClient } from '@/lib/auth-client';
 import { platformApi, SetupStatus } from '@/lib/platform-api';
+import { safeNextPath } from '@/lib/next-path';
 import { Check } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { usePageTitle } from '@/lib/use-page-title';
 
 /** Human message for the `?error=` better-auth adds when sign-in fails. */
 function signInError(code: string | null): string | null {
@@ -27,6 +29,7 @@ const DEPLOY_STEPS = [
 ];
 
 export default function LoginPage() {
+  usePageTitle('Sign in');
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<SetupStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,10 +46,12 @@ export default function LoginPage() {
 
   const handleGitHubLogin = async () => {
     setLoading(true);
+    // Back to the page that needed the sign-in (an expired session), else the dashboard.
+    const next = safeNextPath(new URLSearchParams(window.location.search).get('next'));
     await authClient.signIn.social({
       provider: 'github',
-      callbackURL: '/', // back to the dashboard home
-      errorCallbackURL: '/login',
+      callbackURL: next,
+      errorCallbackURL: next === '/' ? '/login' : `/login?next=${encodeURIComponent(next)}`,
     });
     setLoading(false);
   };
@@ -54,7 +59,7 @@ export default function LoginPage() {
   return (
     <div className="page-width grid min-h-[calc(100svh-4rem)] items-center gap-10 py-10 lg:grid-cols-2 lg:gap-16">
       <div className="mx-auto w-full max-w-sm lg:mx-0 lg:justify-self-end">
-        <h1 className="page-heading">Sign in to Shipyard</h1>
+        <h1 className="page-heading">Sign in to ShipYard</h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
           Deploy from GitHub, then manage domains, processes, and uptime from one dashboard.
         </p>

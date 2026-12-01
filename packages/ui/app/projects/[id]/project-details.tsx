@@ -23,7 +23,8 @@ import { OverviewTab } from './components/overview-tab';
 import { AnalyticsTab } from './components/analytics-tab';
 import { useAnalyticsAvailable } from '@/components/deploy/analytics-toggle';
 import { ProjectHeader } from './components/project-header';
-import { ProjectTabs, type ProjectTab, PROJECT_TABS } from './components/project-tabs';
+import { ProjectTabs, type ProjectTab, PROJECT_TABS, TAB_LABELS } from './components/project-tabs';
+import { usePageTitle } from '@/lib/use-page-title';
 import { SettingsTab } from './components/settings-tab';
 import { UptimeTab } from './components/uptime-tab';
 import { deriveProjectState, type DeploymentEvent } from './project-state';
@@ -133,6 +134,7 @@ function ProjectDetailsContent() {
   const analyticsAvailable = useAnalyticsAvailable();
 
   const projectQuery = useProject(id);
+  usePageTitle(projectQuery.data?.name, requestedTab !== 'overview' && TAB_LABELS[requestedTab]);
   const buildsQuery = useBuilds(id);
   const deploymentQuery = useActiveDeployment(id);
   const domainQuery = useDomainStatus(id);

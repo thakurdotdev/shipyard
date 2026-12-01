@@ -86,7 +86,7 @@ export function useProcessActions({ onDone }: { onDone?: (action: ProcessAction)
               ? 'It stops and is removed from PM0. Deploying its project again recreates it.'
               : 'Anything it serves is unavailable until you start it again.'}
             {platform &&
-              ' This is one of Shipyard’s own services; the dashboard may stop responding.'}
+              ' This is one of ShipYard’s own services; the dashboard may stop responding.'}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

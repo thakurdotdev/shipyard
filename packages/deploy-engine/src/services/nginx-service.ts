@@ -1,6 +1,7 @@
 import { config } from '@shipyard/config';
 import { existsSync, readdirSync, readFileSync } from 'fs';
 import { dirname, join } from 'path';
+import { createKeyedLock } from '../queue/project-lock';
 import { staticSiteLocations, type StaticSiteKind } from './static-site';
 import {
   analyticsOff,
@@ -421,6 +422,14 @@ async function retry(fn: () => Promise<void>, retries = 3, delayMs = 300) {
   throw lastErr;
 }
 
+/**
+ * One change to a site's config at a time. A change reads the live config (static root,
+ * gate, redirects, tracker) and writes a new one; without this a toggle from the dashboard
+ * that read the config while a deploy was replacing it would write the previous build's
+ * root back over the new one.
+ */
+const withSite = createKeyedLock();
+
 export const NginxService = {
   /**
    * A site is named by a label (`app` -> app.<base domain>, the default) or by a full
@@ -570,10 +579,12 @@ ${aliasRedirectServer(domain, redirects)}`;
     aliases?: string[],
     analytics?: SiteAnalytics | null,
   ) {
-    await this.applyDomainConfig(
-      sub,
-      this.generateStaticDomainConfig(sub, root, gated, kind, aliases, analytics),
-      verify,
+    await withSite(sub, () =>
+      this.applyDomainConfig(
+        sub,
+        this.generateStaticDomainConfig(sub, root, gated, kind, aliases, analytics),
+        verify,
+      ),
     );
   },
 
@@ -760,7 +771,9 @@ ${analyticsServerDirectives(tracker)}
     aliases?: string[],
     analytics?: SiteAnalytics | null,
   ) {
-    await this.applyDomainConfig(sub, this.generateConfig(sub, port, gated, aliases, analytics));
+    await withSite(sub, () =>
+      this.applyDomainConfig(sub, this.generateConfig(sub, port, gated, aliases, analytics)),
+    );
   },
 
   /**
@@ -790,17 +803,19 @@ ${analyticsServerDirectives(tracker)}
     gated: boolean | undefined,
     analytics: SiteAnalytics | null | undefined,
   ): Promise<boolean> {
-    const path = this.siteConfigPaths(sub).available;
-    if (!existsSync(path)) return false;
+    return withSite(sub, async () => {
+      const path = this.siteConfigPaths(sub).available;
+      if (!existsSync(path)) return false;
 
-    const hasHttps = /^\s*listen 443\b/m.test(readFileSync(path, 'utf8'));
-    const root = this.getStaticRoot(sub);
-    if (!root && port === null) throw new Error('No active static site configuration found');
-    const config = hasHttps
-      ? this.generateConfig(sub, root ? null : port, gated, undefined, analytics)
-      : this.generateHttpOnlyConfig(sub, root ? null : port, gated, undefined, analytics);
-    await this.applyDomainConfig(sub, config);
-    return true;
+      const hasHttps = /^\s*listen 443\b/m.test(readFileSync(path, 'utf8'));
+      const root = this.getStaticRoot(sub);
+      if (!root && port === null) throw new Error('No active static site configuration found');
+      const config = hasHttps
+        ? this.generateConfig(sub, root ? null : port, gated, undefined, analytics)
+        : this.generateHttpOnlyConfig(sub, root ? null : port, gated, undefined, analytics);
+      await this.applyDomainConfig(sub, config);
+      return true;
+    });
   },
 
   /**
@@ -861,28 +876,30 @@ ${analyticsServerDirectives(tracker)}
       throw new Error(`Invalid or reserved subdomain: ${sub}`);
     }
 
-    const { available: availablePath, enabled: enabledPath } = this.siteConfigPaths(sub);
-    if (existsSync(availablePath) && existsSync(enabledPath)) {
-      try {
-        const config = readFileSync(availablePath, 'utf8');
-        if (
-          config.includes('location ^~ /__shipyard_preview/') &&
-          (this.getStaticRoot(sub) !== null || config.includes(`server 127.0.0.1:${port};`))
-        ) {
-          return;
+    await withSite(sub, async () => {
+      const { available: availablePath, enabled: enabledPath } = this.siteConfigPaths(sub);
+      if (existsSync(availablePath) && existsSync(enabledPath)) {
+        try {
+          const config = readFileSync(availablePath, 'utf8');
+          if (
+            config.includes('location ^~ /__shipyard_preview/') &&
+            (this.getStaticRoot(sub) !== null || config.includes(`server 127.0.0.1:${port};`))
+          ) {
+            return;
+          }
+        } catch {
+          // Rebuild the config below if it cannot be read.
         }
-      } catch {
-        // Rebuild the config below if it cannot be read.
       }
-    }
 
-    const root = this.getStaticRoot(sub);
-    if (root) {
-      await this.applyDomainConfig(sub, this.generateStaticDomainConfig(sub, root));
-    } else {
-      if (port === null) throw new Error('No active static site configuration found');
-      await this.createConfig(sub, port);
-    }
+      const root = this.getStaticRoot(sub);
+      if (root) {
+        await this.applyDomainConfig(sub, this.generateStaticDomainConfig(sub, root));
+      } else {
+        if (port === null) throw new Error('No active static site configuration found');
+        await this.applyDomainConfig(sub, this.generateConfig(sub, port));
+      }
+    });
   },
 
   /**
@@ -900,9 +917,11 @@ ${analyticsServerDirectives(tracker)}
       await runChecked(['sudo', 'mkdir', '-p', CERTBOT_WEBROOT]);
       await runChecked(['sudo', 'chmod', '755', CERTBOT_WEBROOT]);
     }
-    await this.applyDomainConfig(
-      sub,
-      this.generateHttpOnlyConfig(sub, port, gated, aliases, analytics),
+    await withSite(sub, () =>
+      this.applyDomainConfig(
+        sub,
+        this.generateHttpOnlyConfig(sub, port, gated, aliases, analytics),
+      ),
     );
   },
 
@@ -922,14 +941,16 @@ ${analyticsServerDirectives(tracker)}
   async removeConfig(sub: string) {
     // A name that can't be a site never had a config of ours.
     if (!this.isSubdomainAllowed(sub)) return;
-    const { available: availablePath, enabled: enabledPath } = this.siteConfigPaths(sub);
+    await withSite(sub, async () => {
+      const { available: availablePath, enabled: enabledPath } = this.siteConfigPaths(sub);
 
-    await removeNginxFile(enabledPath);
-    if (availablePath !== enabledPath) {
-      await removeNginxFile(availablePath);
-    }
+      await removeNginxFile(enabledPath);
+      if (availablePath !== enabledPath) {
+        await removeNginxFile(availablePath);
+      }
 
-    await this.reload();
+      await this.reload();
+    });
   },
 
   async createDefaultConfig() {

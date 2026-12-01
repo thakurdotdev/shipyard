@@ -53,6 +53,7 @@ import { useProcessList } from '@/lib/queries';
 import { useQuery } from '@/lib/use-query';
 import { useUrlState } from '@/lib/use-url-state';
 import { cn } from '@/lib/utils';
+import { usePageTitle } from '@/lib/use-page-title';
 
 const POLL_MS = 5000;
 const FILTERS = ['all', 'online', 'stopped', 'errored'] as const;
@@ -67,6 +68,7 @@ const SORT_VALUE: Record<Exclude<SortKey, 'attention' | 'name'>, (p: PM0Process)
 };
 
 export default function ProcessesPage() {
+  usePageTitle('Processes');
   const list = useProcessList(POLL_MS);
   const health = useQuery('pm0:health', () => pm0Api.getHealth(), { refreshInterval: 30_000 });
   const processes = list.data?.processes;
@@ -134,7 +136,7 @@ export default function ProcessesPage() {
     {
       key: 'platform',
       title: 'Platform',
-      note: 'Shipyard’s own services',
+      note: 'ShipYard’s own services',
       processes: visible.filter((p) => p.daemon === 'platform'),
     },
   ].filter((group) => group.processes.length > 0);
@@ -487,7 +489,7 @@ export default function ProcessesPage() {
                   ? 'Anything they serve is unavailable until you start them again.'
                   : 'They restart at once, so anything they serve may briefly drop requests.'}
               {selected.some((p) => p.daemon === 'platform') &&
-                ' The selection includes Shipyard’s own services.'}
+                ' The selection includes ShipYard’s own services.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

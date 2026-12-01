@@ -239,7 +239,7 @@ function GeneralSection({
     <SettingsSection
       id="general"
       title="Build & runtime"
-      description="How Shipyard builds the project and runs it on the server."
+      description="How ShipYard builds the project and runs it on the server."
       footer={
         <SaveFooter
           dirty={dirty}

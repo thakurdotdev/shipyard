@@ -54,7 +54,27 @@ export type StatsRange = keyof typeof STATS_RANGES;
 
 export interface AnalyticsStats extends UmamiStats {
   range: StatsRange;
+  /** The same numbers for the period just before, to show the trend. */
+  previous: UmamiStats;
   top_pages: UmamiTopPage[];
+}
+
+/**
+ * Numbers are cached briefly: the Overview and Analytics tabs both ask, and each answer
+ * costs Umami three queries. A minute old is fresh enough for visitor counts.
+ */
+const STATS_TTL_MS = 60_000;
+const statsCache = new Map<string, { at: number; stats: AnalyticsStats }>();
+
+function cachedStats(key: string): AnalyticsStats | null {
+  const hit = statsCache.get(key);
+  return hit && Date.now() - hit.at < STATS_TTL_MS ? hit.stats : null;
+}
+
+function cacheStats(key: string, stats: AnalyticsStats) {
+  const now = Date.now();
+  for (const [k, v] of statsCache) if (now - v.at >= STATS_TTL_MS) statsCache.delete(k);
+  statsCache.set(key, { at: now, stats });
 }
 
 export interface WebsiteChoices {
@@ -448,15 +468,23 @@ export const AnalyticsService = {
     project: Pick<ProjectRow, 'umami_website_id'>,
     range: StatsRange,
   ): Promise<AnalyticsStats> {
-    if (!project.umami_website_id) throw new AnalyticsError('Analytics has not been set up yet.');
+    const websiteId = project.umami_website_id;
+    if (!websiteId) throw new AnalyticsError('Analytics has not been set up yet.');
+    const key = `${websiteId}:${range}`;
+    const cached = cachedStats(key);
+    if (cached) return cached;
     const endAt = Date.now();
-    const startAt = endAt - STATS_RANGES[range];
+    const span = STATS_RANGES[range];
+    const startAt = endAt - span;
     try {
-      const [stats, topPages] = await Promise.all([
-        UmamiService.stats(project.umami_website_id, startAt, endAt),
-        UmamiService.topPages(project.umami_website_id, startAt, endAt),
+      const [stats, previous, topPages] = await Promise.all([
+        UmamiService.stats(websiteId, startAt, endAt),
+        UmamiService.stats(websiteId, startAt - span, startAt),
+        UmamiService.topPages(websiteId, startAt, endAt, 10),
       ]);
-      return { ...stats, range, top_pages: topPages };
+      const result: AnalyticsStats = { ...stats, range, previous, top_pages: topPages };
+      cacheStats(key, result);
+      return result;
     } catch (error) {
       if (error instanceof UmamiError) throw new AnalyticsError(error.message);
       throw error;

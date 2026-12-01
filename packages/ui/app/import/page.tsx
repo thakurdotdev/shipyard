@@ -10,12 +10,14 @@ import { RepositoryList, GitRepository } from '@/components/github/repository-li
 import { ProjectConfigForm, ProjectConfig } from '@/components/github/project-config-form';
 import { DirectoryStep } from '@/components/github/directory-step';
 import { SetupStepper } from '@/components/github/setup-stepper';
+import { usePageTitle } from '@/lib/use-page-title';
 
 type Step = 'account' | 'repo' | 'directory' | 'config';
 
 export type DeployPhase = 'idle' | 'creating' | 'building';
 
 export default function ImportPage() {
+  usePageTitle('Import from GitHub');
   const router = useRouter();
 
   const [step, setStep] = useState<Step>('account');

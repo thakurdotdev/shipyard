@@ -31,6 +31,7 @@ import { usePwaStore } from '@/lib/pwa-store';
 import type { NotificationEventKey, NotificationSettings } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
+import { usePageTitle } from '@/lib/use-page-title';
 
 function Section({
   title,
@@ -84,6 +85,7 @@ function formatWhen(value: string | null) {
 }
 
 export default function NotificationsPage() {
+  usePageTitle('Notifications');
   const [data, setData] = useState<NotificationSettings | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [support, setSupport] = useState<PushSupport>('unsupported');
