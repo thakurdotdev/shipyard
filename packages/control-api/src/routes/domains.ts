@@ -11,6 +11,7 @@ import { domainAliases, siteNameFor } from '../services/domain-names';
 import { EventStreamService } from '../services/event-stream-service';
 import { DeploymentService } from '../services/deployment-service';
 import { DomainChangeService } from '../services/domain-change-service';
+import { CertificateError, CertificateService } from '../services/certificate-service';
 
 export const domainsRoutes = new Elysia({ prefix: '/domains' })
   /** What moving a project to this domain would do (DNS, takeover), changing nothing. */
@@ -112,11 +113,16 @@ export const domainsRoutes = new Elysia({ prefix: '/domains' })
    */
   .get('/status/:projectId', async ({ params: { projectId }, request, set }) => {
     try {
-      if (!(await ProjectAccessService.getOwnedProject(request, projectId))) {
+      const project = await ProjectAccessService.getOwnedProject(request, projectId);
+      if (!project) {
         set.status = 404;
         return { error: 'Project not found' };
       }
-      const provision = await DomainService.getByProjectId(projectId);
+      const stored = await DomainService.getByProjectId(projectId);
+      // certbot renews on its own, so the expiry comes from the certificate on disk.
+      const provision = stored
+        ? await CertificateService.withLiveExpiry(stored, certificateAliases(project, stored))
+        : null;
 
       if (!provision) {
         return {
@@ -136,6 +142,7 @@ export const domainsRoutes = new Elysia({ prefix: '/domains' })
         ssl_status: provision.ssl_status,
         ssl_cert_path: provision.ssl_cert_path,
         ssl_expiry: provision.ssl_expiry,
+        ssl_renewing: CertificateService.isRenewing(projectId),
         server_ip: provision.server_ip,
         error_message: provision.error_message,
         created_at: provision.created_at,
@@ -201,6 +208,49 @@ export const domainsRoutes = new Elysia({ prefix: '/domains' })
       return { error: error.message };
     }
   })
+  /**
+   * Renew the domain's certificate now, for when certbot's automatic renewal failed. The
+   * site keeps its current certificate until the new one is in place.
+   */
+  .post(
+    '/project/:projectId/certificate/renew',
+    async ({ params: { projectId }, request, set }) => {
+      const project = await ProjectAccessService.getOwnedProject(request, projectId);
+      if (!project) {
+        set.status = 404;
+        return { error: 'Project not found' };
+      }
+      const provision = await DomainService.getByProjectId(projectId);
+      if (!project.domain || !provision) {
+        set.status = 400;
+        return { error: 'This project has no domain set up yet' };
+      }
+      if (provision.dns_status === 'failed') {
+        set.status = 400;
+        return {
+          error:
+            'DNS for this domain failed, so Let’s Encrypt can’t reach it. Retry the domain setup first.',
+        };
+      }
+      try {
+        const result = await CertificateService.renew(
+          projectId,
+          provision,
+          certificateAliases(project, provision),
+          (step, message) =>
+            EventStreamService.broadcastDomainStatus(projectId, {
+              step,
+              message,
+              project_id: projectId,
+            }),
+        );
+        return { success: true, ...result };
+      } catch (error) {
+        set.status = error instanceof CertificateError ? error.status : 500;
+        return { error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+  )
   /**
    * Retry failed domain provisioning.
    * Re-runs from the failed step (skips already completed steps).
@@ -269,3 +319,16 @@ export const domainsRoutes = new Elysia({ prefix: '/domains' })
       return { error: error.message };
     }
   });
+
+/**
+ * Extra names (www) on the provisioned domain's certificate. Only while the project still
+ * uses that domain; a provision left from an earlier domain is checked on its own.
+ */
+function certificateAliases(
+  project: Parameters<typeof domainAliases>[0] & { domain: string | null },
+  provision: { full_domain: string },
+): string[] {
+  return project.domain?.toLowerCase() === provision.full_domain.toLowerCase()
+    ? domainAliases(project)
+    : [];
+}

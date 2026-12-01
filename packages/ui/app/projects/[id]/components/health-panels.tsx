@@ -2,12 +2,28 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Loader2, RefreshCw } from 'lucide-react';
+import { ArrowRight, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Facts, Panel, PanelHeader } from '@/components/ui/panel';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
+import { Facts, Panel, PanelFooter, PanelHeader } from '@/components/ui/panel';
 import { StatusLabel, TONE_TEXT, type Tone } from '@/components/ui/status';
 import { api } from '@/lib/api';
+import {
+  certificateDaysLeft,
+  certificateExpiryLabel,
+  certificateExpiryTone,
+} from '@/lib/certificate';
 import { formatInterval, timeAgo } from '@/lib/format';
 import { useUptime, type DomainProvision } from '@/lib/queries';
 import { cn } from '@/lib/utils';
@@ -142,7 +158,9 @@ export function DomainPanel({
   };
 
   const expiry = provision?.ssl_expiry ? new Date(provision.ssl_expiry) : null;
-  const daysLeft = expiry ? Math.round((expiry.getTime() - Date.now()) / 86_400_000) : null;
+  const daysLeft = expiry ? certificateDaysLeft(expiry) : null;
+  const expiryTone = expiry ? certificateExpiryTone(expiry) : null;
+  const canRenew = !!domain && provision?.provisioned && provision.ssl_status === 'issued';
 
   return (
     <Panel>
@@ -220,11 +238,11 @@ export function DomainPanel({
                       {
                         label: 'Expires',
                         value: (
-                          <span className={daysLeft < 14 ? TONE_TEXT.warning : undefined}>
-                            in {daysLeft} days
+                          <span className={expiryTone ? TONE_TEXT[expiryTone] : undefined}>
+                            {certificateExpiryLabel(expiry)}
                           </span>
                         ),
-                        title: expiry.toLocaleDateString(),
+                        title: expiry.toLocaleString(),
                       },
                     ]
                   : []),
@@ -240,9 +258,120 @@ export function DomainPanel({
                 {provision.error_message}
               </p>
             )}
+            {expiryTone && daysLeft !== null && provision.ssl_status === 'issued' && (
+              <p className={cn('mt-3 text-xs', TONE_TEXT[expiryTone])}>
+                {daysLeft < 0
+                  ? 'Browsers now refuse this site. Automatic renewal didn’t work; renew the certificate now.'
+                  : 'Automatic renewal should have renewed this certificate by now. Renew it to be safe.'}
+              </p>
+            )}
           </>
         )}
       </div>
+      {canRenew && (
+        <PanelFooter className="justify-end">
+          <RenewCertificateButton
+            projectId={projectId}
+            domain={provision.full_domain ?? domain}
+            daysLeft={daysLeft}
+            renewing={!!provision.ssl_renewing}
+            prominent={!!expiryTone}
+            onDone={onRefresh}
+          />
+        </PanelFooter>
+      )}
     </Panel>
+  );
+}
+
+/** Renews the certificate now, after saying what that does and when it is worth it. */
+function RenewCertificateButton({
+  projectId,
+  domain,
+  daysLeft,
+  renewing: renewingElsewhere,
+  prominent,
+  onDone,
+}: {
+  projectId: string;
+  domain: string;
+  daysLeft: number | null;
+  renewing: boolean;
+  prominent: boolean;
+  onDone: () => void;
+}) {
+  const [renewing, setRenewing] = useState(false);
+  const busy = renewing || renewingElsewhere;
+
+  const renew = async () => {
+    setRenewing(true);
+    const id = toast.loading(`Renewing the certificate for ${domain}…`, {
+      description: 'Let’s Encrypt checks the domain first. This can take a minute.',
+    });
+    try {
+      const result = await api.renewCertificate(projectId);
+      const until = result.expiresAt ? new Date(result.expiresAt).toLocaleDateString() : null;
+      if (result.reloadError) {
+        toast.warning('Certificate renewed, but Nginx didn’t reload', {
+          id,
+          description: `It is served after the next reload. ${result.reloadError}`,
+        });
+      } else {
+        toast.success('Certificate renewed', {
+          id,
+          description: until ? `${domain} is covered until ${until}.` : undefined,
+        });
+      }
+    } catch (error) {
+      toast.error('Renewal failed', {
+        id,
+        description: error instanceof Error ? error.message : undefined,
+        duration: 15_000,
+      });
+    } finally {
+      setRenewing(false);
+      onDone();
+    }
+  };
+
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button
+          variant={prominent ? 'outline' : 'ghost'}
+          size="sm"
+          className={prominent ? undefined : 'text-muted-foreground'}
+          disabled={busy}
+        >
+          {busy ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
+          {busy ? 'Renewing…' : 'Renew certificate'}
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Renew the certificate for {domain}?</AlertDialogTitle>
+          <AlertDialogDescription asChild>
+            <div className="space-y-2">
+              <p>
+                ShipYard asks Let’s Encrypt for a new certificate now. The site keeps its current
+                certificate until the new one is in place, so visitors aren’t affected if this
+                fails.
+              </p>
+              {daysLeft !== null && daysLeft >= 30 && (
+                <p>
+                  This one is still valid for {daysLeft} days, and certbot renews it on its own 30
+                  days before it expires. Let’s Encrypt issues at most 5 certificates for the same
+                  names a week, so only renew early when something is wrong with it.
+                </p>
+              )}
+            </div>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction onClick={() => void renew()}>Renew now</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

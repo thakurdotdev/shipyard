@@ -41,6 +41,8 @@ export interface DomainProvision {
   dns_status: string;
   ssl_status: string;
   ssl_expiry?: string | null;
+  /** A manual certificate renewal is running. */
+  ssl_renewing?: boolean;
   error_message?: string | null;
 }
 
