@@ -1,5 +1,6 @@
 import type { Tone } from '@/components/ui/status';
 import type { ActiveDeployment, BuildWithDeployment } from '@/lib/queries';
+import type { LogOutcome } from '@/lib/build-log-steps';
 import type { Project } from '@/lib/types';
 
 /** A `deployment_updated` event from the project stream. */
@@ -70,6 +71,15 @@ export function buildStatus(
     default:
       return { tone: 'success', label: 'Ready', busy: false };
   }
+}
+
+/** Where a build's log stands: still being written, ended in a failure, or finished. */
+export function logOutcome(
+  build: BuildWithDeployment,
+  deploymentEvent?: DeploymentEvent | null,
+): LogOutcome {
+  const status = buildStatus(build, deploymentEvent);
+  return status.busy ? 'running' : status.tone === 'error' ? 'failed' : 'done';
 }
 
 export interface ProjectState {

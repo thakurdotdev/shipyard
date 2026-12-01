@@ -1,56 +1,32 @@
 'use client';
 
-import { useMemo } from 'react';
+import { memo } from 'react';
 import Ansi from 'ansi-to-react';
-import { LogEntry, LogLevel } from '@/lib/types';
+import type { LogRow } from '@/lib/build-log-steps';
 import { cn } from '@/lib/utils';
-import { getLogLineStyle } from './log-utils';
+import { logLevelConfig } from './log-utils';
 
-interface LogLineProps {
-  entry: LogEntry;
-  searchTerm: string;
-  isCurrentMatch: boolean;
-  lineRef?: React.RefObject<HTMLDivElement | null>;
-}
+const clock = new Intl.DateTimeFormat('en-GB', {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+});
 
-export function LogLine({ entry, searchTerm, isCurrentMatch, lineRef }: LogLineProps) {
-  const timestamp = new Date(entry.timestamp).toLocaleTimeString('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    fractionalSecondDigits: 3,
-    hour12: false,
-  });
-
-  const message = entry.message.replace(/\n$/, '');
-
-  // Highlight search matches in message
-  const highlightedMessage = useMemo(() => {
-    if (!searchTerm) return <Ansi>{message}</Ansi>;
-
-    const escapedTerm = searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const parts = message.split(new RegExp(`(${escapedTerm})`, 'gi'));
-    return parts.map((part, i) =>
-      part.toLowerCase() === searchTerm.toLowerCase() ? (
-        <mark key={i} className="bg-brand-300 text-primary-foreground rounded px-0.5">
-          {part}
-        </mark>
-      ) : (
-        <Ansi key={i}>{part}</Ansi>
-      ),
-    );
-  }, [message, searchTerm]);
-
+/** One line of a deployment log, with ANSI colours and the time it was written. */
+export const LogLine = memo(function LogLine({ row }: { row: LogRow }) {
+  const style = logLevelConfig[row.level];
   return (
-    <div
-      ref={lineRef as React.RefObject<HTMLDivElement>}
-      className={cn(
-        'flex font-mono text-xs leading-5 hover:bg-console-surface/40',
-        getLogLineStyle(entry.level, isCurrentMatch),
-      )}
-    >
-      <span className="text-console-muted select-none shrink-0 pr-4 tabular-nums">{timestamp}</span>
-      <span className="whitespace-pre-wrap break-all flex-1">{highlightedMessage}</span>
+    <div className={cn('flex gap-4 px-4 hover:bg-white/[0.03]', style.bg, style.text)}>
+      <time
+        dateTime={row.time}
+        className="w-16 shrink-0 text-console-muted/70 tabular-nums select-none"
+      >
+        {clock.format(new Date(row.time))}
+      </time>
+      <span className="min-w-0 flex-1 break-all whitespace-pre-wrap">
+        {row.text ? <Ansi>{row.text}</Ansi> : ' '}
+      </span>
     </div>
   );
-}
+});

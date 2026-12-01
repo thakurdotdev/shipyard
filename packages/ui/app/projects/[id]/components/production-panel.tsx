@@ -235,7 +235,7 @@ export function ProductionPanel({
             onClick={() => onLogs(liveBuild)}
           >
             <ScrollText />
-            Build logs
+            Build & deploy log
           </Button>
         )}
       </PanelFooter>
