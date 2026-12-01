@@ -265,18 +265,40 @@ const app = new Elysia()
       return new Response(e.message, { status: 500 });
     }
   })
+  /**
+   * Renews a certificate now, for when certbot's own renewal failed. Uses the webroot
+   * challenge every site serves on port 80 (which also moves an old nginx-plugin renewal
+   * setup onto it), then reloads Nginx so the new certificate is served.
+   */
+  .post('/ssl/renew', async ({ body }) => {
+    const { domain, aliases } = (body ?? {}) as { domain?: string; aliases?: string[] };
+    if (!domain) return new Response('domain required', { status: 400 });
+    const result = await SSLService.issueCertificate(
+      domain,
+      undefined,
+      Array.isArray(aliases) ? aliases : [],
+      { force: true },
+    );
+    if (!result.success) {
+      return Response.json({ error: result.error ?? 'certbot failed' }, { status: 502 });
+    }
+    // The certificate is renewed either way; a failed reload only delays serving it.
+    const reloadError = await NginxService.reload().then(
+      () => null,
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    );
+    const names = await SSLService.getCertNames(domain);
+    return { ...result, names, reloadError };
+  })
   .get('/ssl/status', async ({ query }) => {
     const { domain, aliases } = query as { domain: string; aliases?: string };
     if (!domain) return new Response('domain required', { status: 400 });
     const result = await SSLService.checkCertificate(domain);
     // `covered`: the certificate exists and already includes every requested name.
     const names = [domain, ...(aliases ? aliases.split(',') : [])].map((n) => n.toLowerCase());
-    const covered = result.success
-      ? await SSLService.getCertNames(domain).then(
-          (sans) => sans !== null && names.every((n) => sans.includes(n)),
-        )
-      : false;
-    return { ...result, covered };
+    const sans = result.success ? await SSLService.getCertNames(domain) : null;
+    const covered = sans !== null && names.every((n) => sans.includes(n));
+    return { ...result, covered, names: sans ?? [] };
   })
   .post('/ssl/revoke', async ({ body }) => {
     const { domain } = body as { domain: string };

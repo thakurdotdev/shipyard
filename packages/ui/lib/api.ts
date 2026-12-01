@@ -344,6 +344,14 @@ export const api = {
       method: 'POST',
     }),
 
+  /** Ask Let's Encrypt for a new certificate now (when certbot's own renewal failed). */
+  renewCertificate: (projectId: string) =>
+    request<{ expiresAt: string | null; names: string[]; reloadError: string | null }>(
+      `/domains/project/${id(projectId)}/certificate/renew`,
+      'Could not renew the certificate',
+      { method: 'POST' },
+    ),
+
   retryDomainProvision: (projectId: string) =>
     request<any>(`/domains/retry/${id(projectId)}`, 'Failed to retry domain provision', {
       method: 'POST',

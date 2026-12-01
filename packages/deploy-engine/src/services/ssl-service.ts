@@ -36,6 +36,8 @@ export const SSLService = {
     domain: string,
     buildId?: string,
     aliases: string[] = [],
+    /** Request a new certificate even when the current one covers every name (renewal). */
+    options: { force?: boolean } = {},
   ): Promise<SSLResult> {
     const names = [...new Set([domain, ...aliases].map((n) => n.trim().toLowerCase()))];
     const invalid = names.find((n) => !HOSTNAME.test(n));
@@ -43,8 +45,8 @@ export const SSLService = {
     console.log(`[SSLService] Issuing certificate for ${names.join(', ')}`);
 
     // Reuse an existing certificate when it already covers every name.
-    const existing = await this.checkCertificate(domain);
-    if (existing.success && existing.certPath) {
+    const existing = options.force ? null : await this.checkCertificate(domain);
+    if (existing?.success && existing.certPath) {
       const covered = await this.getCertNames(domain);
       // Unknown coverage (unreadable SANs) keeps the old behaviour: reuse it.
       if (covered === null || names.every((n) => covered.includes(n))) {
