@@ -1,4 +1,3 @@
-import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import type { AnalyticsStats } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -25,10 +24,12 @@ export function formatSeconds(seconds: number | null): string {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
-/**
- * Change from the previous period, coloured by whether it is good news: more visitors is,
- * a higher bounce rate isn't. Nothing is shown when there is nothing to compare with.
- */
+export function percentChange(current: number | null, previous: number | null) {
+  if (current === null || previous === null) return null;
+  if (previous === 0) return current === 0 ? 0 : null;
+  return Math.round(((current - previous) / previous) * 100);
+}
+
 export function Change({
   current,
   previous,
@@ -40,27 +41,23 @@ export function Change({
   higherIsBetter?: boolean;
   className?: string;
 }) {
-  if (current === null || previous === null || !previous) return null;
-  const percent = Math.round(((current - previous) / previous) * 100);
-  if (!Number.isFinite(percent)) return null;
-  if (percent === 0) {
-    return <span className={cn('text-xs text-muted-foreground', className)}>no change</span>;
-  }
-  const up = percent > 0;
-  const good = up === higherIsBetter;
-  const Icon = up ? ArrowUpRight : ArrowDownRight;
+  const percent = percentChange(current, previous);
+  const neutral = percent === null || percent === 0;
+  const label = percent === null ? '—' : `${percent > 0 ? '+' : ''}${percent}%`;
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-0.5 font-mono text-xs tabular-nums',
-        good ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400',
+        'font-mono text-xs tabular-nums',
+        neutral
+          ? 'text-muted-foreground'
+          : percent > 0 === higherIsBetter
+            ? 'text-emerald-700 dark:text-emerald-400'
+            : 'text-red-600 dark:text-red-400',
         className,
       )}
-      title="Compared with the period before"
+      title={percent === null ? 'No comparable baseline' : 'Change from the previous period'}
     >
-      <Icon className="size-3" aria-hidden />
-      <span className="sr-only">{up ? 'up' : 'down'} </span>
-      {Math.abs(percent)}%
+      {label}
     </span>
   );
 }
