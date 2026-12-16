@@ -136,6 +136,14 @@ export interface LinkExistingResult {
   unmatched: string[];
 }
 
+export interface AnalyticsSummary {
+  configured: boolean;
+  sites: (UmamiWebsite & {
+    dashboard_url: string | null;
+    stats: Omit<AnalyticsStats, 'range' | 'top_pages'> | null;
+  })[];
+}
+
 export interface AnalyticsStats {
   range: AnalyticsRange;
   pageviews: number;

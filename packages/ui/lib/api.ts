@@ -6,6 +6,7 @@ import {
   AnalyticsRange,
   AnalyticsSettings,
   AnalyticsStats,
+  AnalyticsSummary,
   LinkExistingResult,
   SiteTracker,
   WebsiteChoices,
@@ -196,6 +197,12 @@ export const api = {
     request<LinkExistingResult>('/projects/analytics/link-existing', 'Failed to link websites', {
       method: 'POST',
     }),
+
+  getAnalyticsSummary: (range: AnalyticsRange) =>
+    request<AnalyticsSummary>(
+      `/projects/analytics/summary?range=${range}`,
+      'Failed to load analytics',
+    ),
 
   getAnalyticsStats: (projectId: string, range: AnalyticsRange) =>
     request<AnalyticsStats>(

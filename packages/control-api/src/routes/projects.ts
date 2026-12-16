@@ -55,6 +55,23 @@ export const projectsRoutes = new Elysia({ prefix: '/projects' })
   )
   /** Whether new projects can turn analytics on (Umami is connected). */
   .get('/analytics-status', () => ({ configured: UmamiService.isConfigured() }))
+  .get('/analytics/summary', async ({ request, query, set }) => {
+    if (!(await ProjectAccessService.userIdFromRequest(request))) {
+      set.status = 401;
+      return { error: 'Unauthorized' };
+    }
+    const range = query.range ?? '7d';
+    if (!Object.hasOwn(STATS_RANGES, range)) {
+      set.status = 400;
+      return { error: 'range must be 24h, 7d or 30d' };
+    }
+    try {
+      return await AnalyticsService.summary(range as StatsRange);
+    } catch {
+      set.status = 502;
+      return { error: 'Could not list Umami websites' };
+    }
+  })
   /** Link every unlinked project that already has a website in Umami. */
   .post('/analytics/link-existing', async ({ request, set }) => {
     const ownerId = await ProjectAccessService.userIdFromRequest(request);

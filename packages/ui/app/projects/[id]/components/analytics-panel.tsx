@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Panel, PanelHeader } from '@/components/ui/panel';
 import { api } from '@/lib/api';
 import type { AnalyticsStats } from '@/lib/types';
-import { Change, formatCount } from './analytics-numbers';
+import { Change, formatCount } from '@/components/analytics/analytics-numbers';
 
 /** Last week's visitors at a glance, for projects linked to Umami. */
 export function AnalyticsPanel({ projectId }: { projectId: string }) {
