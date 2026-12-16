@@ -242,3 +242,22 @@ describe('UmamiService', () => {
     await expect(UmamiService.websiteExists(WEBSITE)).rejects.toThrow('Could not reach Umami');
   });
 });
+
+describe('All-site analytics', () => {
+  it('keeps available statistics when another listed website is inaccessible', async () => {
+    const { AnalyticsService } = await import('./analytics-service');
+    state.extraWebsites = 1;
+    const { sites } = await AnalyticsService.summary('24h');
+    expect(sites).toHaveLength(2);
+    expect(sites[0].stats?.visitors).toBe(40);
+    expect(sites[0].stats?.previous.pageviews).toBe(120);
+    expect(sites[1].stats).toBeNull();
+  });
+
+  it('does not query Umami before setup', async () => {
+    const { AnalyticsService } = await import('./analytics-service');
+    SettingsService._setForTests({});
+    expect(await AnalyticsService.summary('7d')).toEqual({ configured: false, sites: [] });
+    expect(state.logins).toBe(0);
+  });
+});

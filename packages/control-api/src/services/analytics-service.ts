@@ -464,6 +464,33 @@ export const AnalyticsService = {
     }
   },
 
+  /** Use one time window across sites and limit concurrent requests to Umami. */
+  async summary(range: StatsRange) {
+    if (!UmamiService.isConfigured()) return { configured: false, sites: [] };
+    const websites = await UmamiService.listWebsites();
+    const end = Date.now();
+    const span = STATS_RANGES[range];
+    const sites = websites.map((website) => ({
+      ...website,
+      dashboard_url: UmamiService.websiteUrl(website.id),
+      stats: null as (UmamiStats & { previous: UmamiStats }) | null,
+    }));
+    const queue = sites.values();
+    async function worker() {
+      for (const site of queue) {
+        const [current, previous] = await Promise.allSettled([
+          UmamiService.stats(site.id, end - span, end),
+          UmamiService.stats(site.id, end - 2 * span, end - span),
+        ]);
+        if (current.status === 'fulfilled' && previous.status === 'fulfilled') {
+          site.stats = { ...current.value, previous: previous.value };
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(4, sites.length) }, worker));
+    return { configured: true, sites };
+  },
+
   async stats(
     project: Pick<ProjectRow, 'umami_website_id'>,
     range: StatsRange,
