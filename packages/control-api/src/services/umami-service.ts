@@ -48,9 +48,27 @@ export interface UmamiTopPage {
   views: number;
 }
 
+export interface UmamiMetricItem {
+  name: string;
+  count: number;
+}
+
+export type UmamiMetricType = 'path' | 'url' | 'referrer' | 'country' | 'device' | 'browser' | 'os';
+
+export interface UmamiSeriesPoint {
+  x: string;
+  y: number;
+}
+
+export interface UmamiSeries {
+  pageviews: UmamiSeriesPoint[];
+  sessions: UmamiSeriesPoint[];
+}
+
 const REQUEST_TIMEOUT_MS = 10_000;
 
 let token: { value: string; key: string } | null = null;
+let pendingLogin: { key: string; promise: Promise<string> } | null = null;
 
 /** Cache key: a new URL or account must sign in again. */
 const accountKey = (c: UmamiConfig) => `${c.url}\n${c.username}\n${c.password}`;
@@ -141,7 +159,20 @@ export const UmamiService = {
     const key = accountKey(config);
     for (let attempt = 0; attempt < 2; attempt++) {
       const fresh = !token || token.key !== key;
-      if (fresh) token = { value: await this.login(config), key };
+      if (fresh) {
+        if (!pendingLogin || pendingLogin.key !== key) {
+          const promise = this.login(config)
+            .then((value) => {
+              token = { value, key };
+              return value;
+            })
+            .finally(() => {
+              if (pendingLogin?.promise === promise) pendingLogin = null;
+            });
+          pendingLogin = { key, promise };
+        }
+        await pendingLogin.promise;
+      }
       const response = await call(`${config.url}/api${path}`, {
         ...init,
         headers: {
@@ -160,6 +191,7 @@ export const UmamiService = {
   /** Drop the signed-in session, e.g. after the account settings change. */
   resetSession() {
     token = null;
+    pendingLogin = null;
   },
 
   async createWebsite(name: string, domain: string): Promise<string> {
@@ -228,6 +260,70 @@ export const UmamiService = {
     };
   },
 
+  /** Visitors active right now (Umami counts recent minutes). */
+  async active(websiteId: string): Promise<number> {
+    const response = await this.request(`/websites/${encodeURIComponent(websiteId)}/active`);
+    if ([400, 404].includes(response.status)) return 0;
+    if (!response.ok) throw new UmamiError(await describeFailure(response));
+    const body = (await response.json().catch(() => null)) as
+      { visitors?: unknown; x?: unknown } | { x?: unknown }[] | null;
+    if (Array.isArray(body)) return metric(body[0]?.x);
+    return metric(body?.visitors ?? body?.x);
+  },
+
+  /** Time series of page views and sessions across the window. */
+  async series(
+    websiteId: string,
+    startAt: number,
+    endAt: number,
+    unit: 'hour' | 'day',
+  ): Promise<UmamiSeries> {
+    const response = await this.request(
+      `/websites/${encodeURIComponent(websiteId)}/pageviews?startAt=${startAt}&endAt=${endAt}&unit=${unit}`,
+    );
+    if (!response.ok) throw new UmamiError(await describeFailure(response));
+    const body = (await response.json().catch(() => null)) as {
+      pageviews?: unknown;
+      sessions?: unknown;
+    } | null;
+    const toPoints = (raw: unknown): UmamiSeriesPoint[] =>
+      Array.isArray(raw)
+        ? raw
+            .filter(
+              (row): row is { x: string; y: unknown } =>
+                typeof (row as { x?: unknown })?.x === 'string',
+            )
+            .map((row) => ({ x: row.x, y: metric(row.y) }))
+        : [];
+    return {
+      pageviews: toPoints(body?.pageviews),
+      sessions: toPoints(body?.sessions),
+    };
+  },
+
+  /** Ranked breakdown for any Umami metric dimension. */
+  async metrics(
+    websiteId: string,
+    type: UmamiMetricType,
+    startAt: number,
+    endAt: number,
+    limit = 8,
+  ): Promise<UmamiMetricItem[]> {
+    const response = await this.request(
+      `/websites/${encodeURIComponent(websiteId)}/metrics?type=${type}&startAt=${startAt}&endAt=${endAt}&limit=${limit}`,
+    );
+    if (!response.ok) {
+      if (response.status === 400) return [];
+      throw new UmamiError(await describeFailure(response));
+    }
+    const rows = (await response.json()) as { x?: unknown; y?: unknown }[];
+    if (!Array.isArray(rows)) return [];
+    return rows
+      .filter((row) => typeof row?.x === 'string')
+      .slice(0, limit)
+      .map((row) => ({ name: row.x as string, count: metric(row.y) }));
+  },
+
   /** Most viewed pages. v3 calls the metric `path`, v2 `url`. */
   async topPages(
     websiteId: string,
@@ -235,7 +331,7 @@ export const UmamiService = {
     endAt: number,
     limit = 5,
   ): Promise<UmamiTopPage[]> {
-    for (const type of ['path', 'url']) {
+    for (const type of ['path', 'url'] as const) {
       const response = await this.request(
         `/websites/${encodeURIComponent(websiteId)}/metrics?type=${type}&startAt=${startAt}&endAt=${endAt}&limit=${limit}`,
       );

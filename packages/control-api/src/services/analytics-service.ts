@@ -7,10 +7,13 @@ import { siteNameFor } from './domain-names';
 import {
   UmamiError,
   UmamiService,
+  type UmamiMetricItem,
+  type UmamiSeries,
   type UmamiStats,
   type UmamiTopPage,
   type UmamiWebsite,
 } from './umami-service';
+import { FaviconService } from './favicon-service';
 
 const IS_PLATFORM_PROD = config.isProduction;
 
@@ -57,6 +60,34 @@ export interface AnalyticsStats extends UmamiStats {
   /** The same numbers for the period just before, to show the trend. */
   previous: UmamiStats;
   top_pages: UmamiTopPage[];
+}
+
+export interface AnalyticsSiteDetails {
+  website_id: string;
+  range: StatsRange;
+  active: number;
+  stats: UmamiStats & { previous: UmamiStats };
+  unit: 'hour' | 'day';
+  series: UmamiSeries;
+  top_pages: UmamiTopPage[];
+  referrers: UmamiMetricItem[];
+  countries: UmamiMetricItem[];
+  devices: UmamiMetricItem[];
+  browsers: UmamiMetricItem[];
+  os: UmamiMetricItem[];
+}
+
+const detailsCache = new Map<string, { at: number; data: AnalyticsSiteDetails }>();
+
+function cachedDetails(key: string): AnalyticsSiteDetails | null {
+  const hit = detailsCache.get(key);
+  return hit && Date.now() - hit.at < STATS_TTL_MS ? hit.data : null;
+}
+
+function cacheDetails(key: string, data: AnalyticsSiteDetails) {
+  const now = Date.now();
+  for (const [k, v] of detailsCache) if (now - v.at >= STATS_TTL_MS) detailsCache.delete(k);
+  detailsCache.set(key, { at: now, data });
 }
 
 /**
@@ -468,27 +499,98 @@ export const AnalyticsService = {
   async summary(range: StatsRange) {
     if (!UmamiService.isConfigured()) return { configured: false, sites: [] };
     const websites = await UmamiService.listWebsites();
+    FaviconService.allowHosts(websites.map((w) => w.domain));
     const end = Date.now();
     const span = STATS_RANGES[range];
     const sites = websites.map((website) => ({
       ...website,
       dashboard_url: UmamiService.websiteUrl(website.id),
+      active: null as number | null,
       stats: null as (UmamiStats & { previous: UmamiStats }) | null,
     }));
     const queue = sites.values();
     async function worker() {
       for (const site of queue) {
-        const [current, previous] = await Promise.allSettled([
+        const [current, previous, active] = await Promise.allSettled([
           UmamiService.stats(site.id, end - span, end),
           UmamiService.stats(site.id, end - 2 * span, end - span),
+          UmamiService.active(site.id),
         ]);
         if (current.status === 'fulfilled' && previous.status === 'fulfilled') {
           site.stats = { ...current.value, previous: previous.value };
+        }
+        if (active.status === 'fulfilled') {
+          site.active = active.value;
         }
       }
     }
     await Promise.all(Array.from({ length: Math.min(4, sites.length) }, worker));
     return { configured: true, sites };
+  },
+
+  /** Deep breakdown for a single Umami website so the dashboard replaces jumping to Umami. */
+  async siteDetails(websiteId: string, range: StatsRange): Promise<AnalyticsSiteDetails> {
+    if (!UUID.test(websiteId)) throw new AnalyticsError('Invalid Umami website ID');
+    if (!UmamiService.isConfigured()) {
+      throw new AnalyticsError('Connect Umami in Settings → Analytics (Umami) first.');
+    }
+    const key = `${websiteId}:${range}`;
+    const hit = cachedDetails(key);
+    if (hit) return hit;
+
+    const endAt = Date.now();
+    const span = STATS_RANGES[range];
+    const startAt = endAt - span;
+    const unit: 'hour' | 'day' = range === '24h' ? 'hour' : 'day';
+
+    try {
+      const [
+        stats,
+        previous,
+        active,
+        series,
+        topPages,
+        referrers,
+        countries,
+        devices,
+        browsers,
+        os,
+      ] = await Promise.all([
+        UmamiService.stats(websiteId, startAt, endAt),
+        UmamiService.stats(websiteId, startAt - span, startAt),
+        UmamiService.active(websiteId).catch(() => 0),
+        UmamiService.series(websiteId, startAt, endAt, unit).catch(() => ({
+          pageviews: [],
+          sessions: [],
+        })),
+        UmamiService.topPages(websiteId, startAt, endAt, 8).catch(() => []),
+        UmamiService.metrics(websiteId, 'referrer', startAt, endAt, 8).catch(() => []),
+        UmamiService.metrics(websiteId, 'country', startAt, endAt, 8).catch(() => []),
+        UmamiService.metrics(websiteId, 'device', startAt, endAt, 6).catch(() => []),
+        UmamiService.metrics(websiteId, 'browser', startAt, endAt, 6).catch(() => []),
+        UmamiService.metrics(websiteId, 'os', startAt, endAt, 6).catch(() => []),
+      ]);
+
+      const data: AnalyticsSiteDetails = {
+        website_id: websiteId,
+        range,
+        active,
+        stats: { ...stats, previous },
+        unit,
+        series,
+        top_pages: topPages,
+        referrers,
+        countries,
+        devices,
+        browsers,
+        os,
+      };
+      cacheDetails(key, data);
+      return data;
+    } catch (error) {
+      if (error instanceof UmamiError) throw new AnalyticsError(error.message);
+      throw error;
+    }
   },
 
   async stats(

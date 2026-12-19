@@ -140,8 +140,37 @@ export interface AnalyticsSummary {
   configured: boolean;
   sites: (UmamiWebsite & {
     dashboard_url: string | null;
+    active?: number | null;
     stats: Omit<AnalyticsStats, 'range' | 'top_pages'> | null;
   })[];
+}
+
+export interface AnalyticsMetricItem {
+  name: string;
+  count: number;
+}
+
+export interface AnalyticsSeriesPoint {
+  x: string;
+  y: number;
+}
+
+export interface AnalyticsSiteDetails {
+  website_id: string;
+  range: AnalyticsRange;
+  active: number;
+  stats: Omit<AnalyticsStats, 'range' | 'top_pages'>;
+  unit: 'hour' | 'day';
+  series: {
+    pageviews: AnalyticsSeriesPoint[];
+    sessions: AnalyticsSeriesPoint[];
+  };
+  top_pages: { path: string; views: number }[];
+  referrers: AnalyticsMetricItem[];
+  countries: AnalyticsMetricItem[];
+  devices: AnalyticsMetricItem[];
+  browsers: AnalyticsMetricItem[];
+  os: AnalyticsMetricItem[];
 }
 
 export interface AnalyticsStats {
