@@ -187,7 +187,7 @@ describe('Nginx config for a Next.js export', () => {
       );
       expect(NginxService.getStaticKind('spa-site')).toBe('spa');
       expect(NginxService.generateConfig('spa-site', null)).toContain(
-        'try_files $uri $uri/ /index.html;',
+        'try_files $uri $uri.html $uri/index.html /index.html;',
       );
     } finally {
       if (oldSitesDir === undefined) delete process.env.NGINX_SITES_DIR;

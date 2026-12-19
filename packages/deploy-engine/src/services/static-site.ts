@@ -89,9 +89,11 @@ function spaSiteLocations(): string {
         try_files $uri =404;
     }
 
-    # Browser-history routes (including dotted route parameters) use the SPA shell.
+    # Serve prerendered routes directly without a trailing-slash redirect;
+    # unknown browser-history routes (including dotted parameters) use the SPA shell.
     location / {
-        try_files $uri $uri/ /index.html;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri $uri.html $uri/index.html /index.html;
     }
 `;
 }

@@ -16,12 +16,15 @@ describe.skipIf(!nginx || !openssl)('direct static Nginx virtual host', () => {
   let ca: Buffer;
   const domain = NginxService.domainForSubdomain('static-fixture');
   const html = '<html><body>current static build</body></html>';
+  const prerenderedHtml = '<html><body>prerendered plans page</body></html>';
 
   beforeAll(async () => {
     directory = await mkdtemp('/tmp/opencode/shipyard-nginx-');
     const root = join(directory, 'dist');
     await mkdir(join(root, 'assets'), { recursive: true });
+    await mkdir(join(root, 'plans'), { recursive: true });
     await writeFile(join(root, 'index.html'), html);
+    await writeFile(join(root, 'plans', 'index.html'), prerenderedHtml);
     await writeFile(join(root, 'assets', 'app.js'), 'console.log("static build");');
     await writeFile(join(root, 'assets', 'index-B1x_Y3z4.js'), 'console.log("hashed");');
     const cert = join(directory, 'cert.pem');
@@ -115,6 +118,15 @@ ${config}
       const response = await requestNginxOrigin(domain, 1000, { port: tlsPort, ca, path });
       expect(response.status).toBe(200);
       expect(await response.text()).toBe(html);
+      expect(response.headers.get('cache-control')).toBe('no-cache');
+    }
+  });
+
+  test('serves prerendered route index files directly without a trailing-slash redirect', async () => {
+    for (const path of ['/plans', '/plans/']) {
+      const response = await requestNginxOrigin(domain, 1000, { port: tlsPort, ca, path });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe(prerenderedHtml);
       expect(response.headers.get('cache-control')).toBe('no-cache');
     }
   });

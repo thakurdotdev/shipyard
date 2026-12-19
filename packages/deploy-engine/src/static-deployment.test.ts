@@ -185,7 +185,7 @@ describe('Vite static deployment', () => {
     expect(config).toContain('listen 443 ssl;');
     expect(config).not.toContain('proxy_pass');
     expect(config).not.toContain('127.0.0.1:');
-    expect(config).toContain('try_files $uri $uri/ /index.html;');
+    expect(config).toContain('try_files $uri $uri.html $uri/index.html /index.html;');
     expect(config).toContain('try_files $uri =404;');
     expect(config).toContain('Cache-Control "no-cache"');
     expect(config).toContain('location ^~ /__shipyard_preview/');
