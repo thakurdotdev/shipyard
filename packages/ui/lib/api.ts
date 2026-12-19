@@ -5,6 +5,7 @@ import {
   AccessSettings,
   AnalyticsRange,
   AnalyticsSettings,
+  AnalyticsSiteDetails,
   AnalyticsStats,
   AnalyticsSummary,
   LinkExistingResult,
@@ -203,6 +204,15 @@ export const api = {
       `/projects/analytics/summary?range=${range}`,
       'Failed to load analytics',
     ),
+
+  getAnalyticsSiteDetails: (websiteId: string, range: AnalyticsRange) =>
+    request<AnalyticsSiteDetails>(
+      `/projects/analytics/websites/${id(websiteId)}/details?range=${range}`,
+      'Failed to load site analytics',
+    ),
+
+  analyticsFaviconUrl: (domain: string) =>
+    `${API_URL}/projects/analytics/favicon?domain=${id(domain)}`,
 
   getAnalyticsStats: (projectId: string, range: AnalyticsRange) =>
     request<AnalyticsStats>(

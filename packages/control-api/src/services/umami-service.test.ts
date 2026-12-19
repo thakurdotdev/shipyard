@@ -85,8 +85,22 @@ const umami = Bun.serve({
             },
       );
     }
+    if (match[2] === '/active') {
+      return Response.json({ visitors: 3 });
+    }
+    if (match[2] === '/pageviews') {
+      return Response.json({
+        pageviews: [{ x: '2026-12-19T10:00:00Z', y: 12 }],
+        sessions: [{ x: '2026-12-19T10:00:00Z', y: 4 }],
+      });
+    }
     if (match[2] === '/metrics') {
       const type = url.searchParams.get('type');
+      if (type === 'referrer') return Response.json([{ x: 'github.com', y: 7 }]);
+      if (type === 'country') return Response.json([{ x: 'US', y: 9 }]);
+      if (type === 'device') return Response.json([{ x: 'mobile', y: 5 }]);
+      if (type === 'browser') return Response.json([{ x: 'chrome', y: 8 }]);
+      if (type === 'os') return Response.json([{ x: 'Linux', y: 6 }]);
       // v2 knows `url`, v3 renamed it to `path`.
       if ((state.version === 2 ? 'url' : 'path') !== type) {
         return Response.json({ error: 'Invalid type' }, { status: 400 });
@@ -252,6 +266,19 @@ describe('All-site analytics', () => {
     expect(sites[0].stats?.visitors).toBe(40);
     expect(sites[0].stats?.previous.pageviews).toBe(120);
     expect(sites[1].stats).toBeNull();
+  });
+
+  it('loads active visitors, time series, and breakdown details for a site', async () => {
+    const { AnalyticsService } = await import('./analytics-service');
+    const details = await AnalyticsService.siteDetails(WEBSITE, '24h');
+    expect(details.active).toBe(3);
+    expect(details.unit).toBe('hour');
+    expect(details.series.pageviews).toEqual([{ x: '2026-12-19T10:00:00Z', y: 12 }]);
+    expect(details.referrers).toEqual([{ name: 'github.com', count: 7 }]);
+    expect(details.countries).toEqual([{ name: 'US', count: 9 }]);
+    expect(details.devices).toEqual([{ name: 'mobile', count: 5 }]);
+    expect(details.browsers).toEqual([{ name: 'chrome', count: 8 }]);
+    expect(details.os).toEqual([{ name: 'Linux', count: 6 }]);
   });
 
   it('does not query Umami before setup', async () => {

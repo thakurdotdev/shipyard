@@ -11,6 +11,7 @@ import {
   STATS_RANGES,
   type StatsRange,
 } from '../services/analytics-service';
+import { FaviconService } from '../services/favicon-service';
 import { UmamiService } from '../services/umami-service';
 import { MAX_SESSION_HOURS, MIN_SESSION_HOURS } from '../services/gate-session';
 import { db } from '../db';
@@ -71,6 +72,56 @@ export const projectsRoutes = new Elysia({ prefix: '/projects' })
       set.status = 502;
       return { error: 'Could not list Umami websites' };
     }
+  })
+  .get('/analytics/websites/:websiteId/details', async ({ request, params, query, set }) => {
+    if (!(await ProjectAccessService.userIdFromRequest(request))) {
+      set.status = 401;
+      return { error: 'Unauthorized' };
+    }
+    const range = query.range ?? '24h';
+    if (!Object.hasOwn(STATS_RANGES, range)) {
+      set.status = 400;
+      return { error: 'range must be 24h, 7d or 30d' };
+    }
+    try {
+      return await AnalyticsService.siteDetails(params.websiteId, range as StatsRange);
+    } catch (error) {
+      set.status = error instanceof AnalyticsError ? 502 : 500;
+      return {
+        error: error instanceof AnalyticsError ? error.message : 'Could not load site analytics',
+      };
+    }
+  })
+  .get('/analytics/favicon', async ({ request, query, set }) => {
+    if (!(await ProjectAccessService.userIdFromRequest(request))) {
+      set.status = 401;
+      return { error: 'Unauthorized' };
+    }
+    const domain = query.domain?.trim();
+    if (!domain) {
+      set.status = 400;
+      return { error: 'domain is required' };
+    }
+    if (!FaviconService.isAllowed(domain)) {
+      set.status = 404;
+      return new Response(null, { status: 404 });
+    }
+    const icon = await FaviconService.get(domain);
+    if (!icon) {
+      return new Response(null, {
+        status: 404,
+        headers: { 'Cache-Control': 'private, max-age=3600' },
+      });
+    }
+    const headers: Record<string, string> = {
+      'Content-Type': icon.contentType,
+      'Cache-Control': 'private, max-age=86400',
+      'X-Content-Type-Options': 'nosniff',
+    };
+    if (icon.contentType.includes('svg')) {
+      headers['Content-Security-Policy'] = 'sandbox';
+    }
+    return new Response(new Uint8Array(icon.body), { status: 200, headers });
   })
   /** Link every unlinked project that already has a website in Umami. */
   .post('/analytics/link-existing', async ({ request, set }) => {
