@@ -79,6 +79,19 @@ describe('Next.js static export detection', () => {
     expect(resolveStaticSite('vite', app)).toEqual({ directory: join(app, 'dist'), kind: 'spa' });
   });
 
+  test('Vite opts into real 404s only with the routing marker and error page', async () => {
+    const app = join(directory, 'multi');
+    const dist = join(app, 'dist');
+    await mkdir(dist, { recursive: true });
+    await writeFile(join(dist, 'index.html'), 'home');
+    await writeFile(join(dist, 'shipyard-pages.txt'), 'pages');
+    expect(() => resolveStaticSite('vite', app)).toThrow('dist/404.html');
+    await writeFile(join(dist, '404.html'), 'missing');
+    expect(resolveStaticSite('vite', app)).toEqual({ directory: dist, kind: 'pages' });
+    await rm(join(dist, 'shipyard-pages.txt'));
+    expect(resolveStaticSite('vite', app)?.kind).toBe('spa');
+  });
+
   test('page lookup order matches Next routing', () => {
     expect(pageCandidates('/about')).toEqual(['/about', '/about.html', '/about/index.html']);
     expect(pageCandidates('/blog/')).toEqual(['/blog/index.html']);

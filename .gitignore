@@ -16,3 +16,4 @@ packages/*/bin/
 *.pem
 server.pid
 debug.log
+*.tsbuildinfo

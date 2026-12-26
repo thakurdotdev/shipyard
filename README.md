@@ -3,7 +3,7 @@
 Push-to-deploy for your own server. Connect a GitHub repo, push, and ShipYard builds the app and
 serves it on its own domain with HTTPS.
 
-**Website:** https://shipyard.thakur.dev
+**Website:** https://shipyard.thakur.dev · [Documentation](docs/index.md)
 
 ## Features
 
@@ -16,6 +16,15 @@ serves it on its own domain with HTTPS.
 
 Vite builds and Next.js static exports are served by Nginx as files, with no app process.
 A Vite build must produce `dist/index.html`. Everything else runs as a process on its own port.
+
+## Deploy from a coding agent
+
+Open **Settings → MCP access** and create a token for your agent. Choose specific projects
+and **Deploy and debug** to let it deploy, follow build logs and verify the live site.
+For a new GitHub repository, grant project management and deployment access across all
+your projects. Copy the client configuration and set `SHIPYARD_MCP_TOKEN` privately.
+
+The [MCP guide](docs/mcp.md) covers publishing, client setup, permissions and approvals.
 
 ## Install
 
@@ -90,10 +99,12 @@ bun run dev               # dashboard at http://localhost:4013
 bun test
 ```
 
-The repository has three packages:
+Workspace packages
 
 | Package                  | What it does                                                             |
 | ------------------------ | ------------------------------------------------------------------------ |
+| `packages/config`        | Shared platform configuration and secret derivation                      |
+| `packages/mcp`           | Local stdio bridge for the Control API’s MCP endpoint                    |
 | `packages/ui`            | The dashboard (Next.js, exported as static files that Nginx serves)      |
 | `packages/control-api`   | API, database (PostgreSQL + Drizzle), build queue (Redis + BullMQ), logs |
 | `packages/deploy-engine` | Clones and builds apps, runs them under pm0 or Docker, configures Nginx  |

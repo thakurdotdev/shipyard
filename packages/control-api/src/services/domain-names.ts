@@ -84,7 +84,9 @@ export function normalizeDomainInput(input: string, base = config.baseDomain): s
       throw new Error('Use letters, numbers and hyphens for a subdomain');
     }
     if (RESERVED_LABELS.includes(value)) throw new Error(`"${value}" is reserved`);
-    return `${value}.${base}`;
+    const domain = `${value}.${base}`;
+    if (domain === dashboardHost()) throw new Error('That domain is the ShipYard dashboard');
+    return domain;
   }
 
   if (!HOSTNAME.test(value)) throw new Error(`"${value}" is not a valid domain name`);

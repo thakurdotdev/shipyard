@@ -1,3 +1,5 @@
+import { handleMcp } from './mcp/server';
+import { agentTokenRoutes } from './routes/agent-tokens';
 import { config, platformListenHost } from '@shipyard/config';
 import { cors } from '@elysiajs/cors';
 import { Elysia } from 'elysia';
@@ -30,6 +32,7 @@ const publicRoutes = new Elysia()
   .use(internalRoutes);
 
 const protectedRoutes = new Elysia()
+  .use(agentTokenRoutes)
   .use(projectsRoutes)
   .use(buildsRoutes)
   .use(envRoutes)
@@ -86,6 +89,7 @@ const app = new Elysia()
       methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     }),
   )
+  .all('/api/mcp', ({ request }) => handleMcp(request), { parse: 'none' })
   .mount(auth.handler)
   .use(publicRoutes)
   .group('/api', (app) => app.use(publicRoutes))

@@ -395,3 +395,56 @@ export const processesRoutes = new Elysia().group('/pm0', (app) =>
       }
     }),
 );
+
+// Unwrap the pm0 SSE payload before redaction so JSON escaping cannot hide a secret.
+// Ignore incomplete frames and never return process metadata or an upstream error body.
+export function decodeRuntimeTail(output: string, pmId: string, name: string | undefined) {
+  const lines: string[] = [];
+  for (const line of output.split(/\r?\n/)) {
+    if (!line.startsWith('data:')) continue;
+    try {
+      const event = JSON.parse(line.slice(5));
+      if (String(event?.pm_id) === pmId && event.name === name && typeof event.data === 'string')
+        lines.push(event.data);
+    } catch {
+      // A size bound can cut off the final event.
+    }
+  }
+  return lines.join('\n');
+}
+
+// MCP never accepts daemon targets from the caller or returns a process environment.
+export async function runtimeTail(projectId: string, lines: number, stderr: boolean) {
+  const daemon = DAEMONS.apps ? 'apps' : 'platform';
+  const data: RawPM0ListResponse | RawPM0Process[] = await pm0Fetch(
+    '/processes',
+    undefined,
+    daemon,
+  );
+  const proc = (Array.isArray(data) ? data : (data.processes ?? [])).find(
+    (p) => sanitizeProcess(p, daemon).project_id === projectId,
+  );
+  if (!proc || !/^\d+$/.test(String(proc.pm_id))) return null;
+  const response = await daemonFetch(
+    daemon,
+    `/processes/${proc.pm_id}/logs?lines=${lines}&follow=false&stderr=${stderr}`,
+    { signal: AbortSignal.timeout(8000) },
+  );
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
+    return null;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let output = '';
+  try {
+    while (output.length < 65536) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      output += decoder.decode(value, { stream: true });
+    }
+    return decodeRuntimeTail(output.slice(0, 65536), String(proc.pm_id), proc.name);
+  } finally {
+    await reader.cancel();
+  }
+}

@@ -14,6 +14,17 @@ import {
 const BASE = 'example.com';
 
 describe('normalizeDomainInput', () => {
+  it('reserves the dashboard even when entered as a short label', () => {
+    const previous = process.env.PUBLIC_URL;
+    try {
+      process.env.PUBLIC_URL = 'https://control.example.com';
+      expect(() => normalizeDomainInput('control', BASE)).toThrow('dashboard');
+    } finally {
+      if (previous === undefined) delete process.env.PUBLIC_URL;
+      else process.env.PUBLIC_URL = previous;
+    }
+  });
+
   it('turns a label into a subdomain of the base domain', () => {
     expect(normalizeDomainInput('Portfolio', BASE)).toBe('portfolio.example.com');
   });

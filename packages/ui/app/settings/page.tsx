@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -355,7 +356,12 @@ function SettingsContent() {
   return (
     <div className="mx-auto max-w-3xl space-y-6 py-10">
       <div>
-        <h1 className="page-heading">Settings</h1>
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="page-heading">Settings</h1>
+          <Button variant="outline" asChild>
+            <Link href="/settings/mcp">MCP access</Link>
+          </Button>
+        </div>
         <p className="mt-2 text-sm text-muted-foreground">
           Server-wide integrations. Values saved here are encrypted and override the server’s .env
           file.

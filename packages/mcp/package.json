@@ -1,0 +1,16 @@
+{
+  "name": "@shipyard/mcp",
+  "version": "0.1.0",
+  "description": "Local stdio bridge for a self-hosted ShipYard MCP server",
+  "type": "module",
+  "bin": {
+    "shipyard-mcp": "./stdio.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "stdio.mjs"
+  ],
+  "license": "MIT"
+}

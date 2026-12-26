@@ -28,10 +28,24 @@ The build also publishes the platform installer at `/install.sh`, read from
 `curl -fsSL https://shipyard.thakur.dev/install.sh | bash` always runs the installer from the
 deployed commit.
 
+## Guides and search discovery
+
+The site renders static HTML from the Markdown files in [docs](../docs) at build time.
+Add each page to `site.ts` and create a matching `index.html` containing the guide placeholder.
+The shared template is `guide.html`. The page registry also generates the sitemap and llms.txt.
+
+Update the Deploy Engine before deploying the site. The marker `public/shipyard-pages.txt`
+and `public/404.html` opt into file-based Vite routing. With a different host, configure
+missing routes to return HTTP 404 instead of falling back to the homepage.
+
+After release, verify the domain property in Search Console, submit `/sitemap.xml` and inspect
+the homepage and a guide. Check actual search crawler access in Cloudflare logs and review
+mobile and desktop Core Web Vitals once field data is available.
+
 ## Domain
 
 The site lives at https://shipyard.thakur.dev. The canonical link, social preview tags,
-structured data, `public/sitemap.xml` and `public/robots.txt` all name that URL, so update
+structured data, `site.ts` and `public/robots.txt` all name that URL, so update
 them together if it moves.
 
 `public/og.png` is a 1200x630 capture of the hero. Retake it after changing the hero.

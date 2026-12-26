@@ -1,3 +1,4 @@
+import { guides, guideInputs } from './site.ts';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
@@ -33,7 +34,9 @@ function installScript(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [installScript()],
+  appType: 'mpa',
+  plugins: [installScript(), guides()],
+  build: { rolldownOptions: { input: guideInputs } },
   server: { allowedHosts: ['.tunl.online'] },
   preview: { allowedHosts: ['.tunl.online'] },
 });

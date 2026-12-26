@@ -72,6 +72,7 @@ describe.skipIf(process.env.PLATFORM_ENV !== 'production' && process.env.NODE_EN
           undefined,
           'spa',
           undefined,
+          null,
         );
         expect(probe).toHaveBeenCalledWith(NginxService.domainForSubdomain('static-fixture'));
         expect(order).toEqual([
@@ -181,6 +182,7 @@ describe.skipIf(process.env.PLATFORM_ENV !== 'production' && process.env.NODE_EN
           undefined,
           'pages',
           undefined,
+          null,
         );
         expect(order).toEqual(['configure', 'stop next server']);
         expect(start).not.toHaveBeenCalled();
@@ -217,7 +219,7 @@ describe.skipIf(process.env.PLATFORM_ENV !== 'production' && process.env.NODE_EN
         expect(result).toEqual({ success: true, hosting: 'process' });
         expect(staticConfig).not.toHaveBeenCalled();
         expect(startApp).toHaveBeenCalled();
-        expect(proxy).toHaveBeenCalledWith('static-fixture', 5123, undefined, undefined);
+        expect(proxy).toHaveBeenCalledWith('static-fixture', 5123, undefined, undefined, undefined);
       } finally {
         for (const spy of [paths, log, staticConfig, retire, kill, startApp, proxy])
           spy.mockRestore();

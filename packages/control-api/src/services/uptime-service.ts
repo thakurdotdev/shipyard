@@ -1,8 +1,7 @@
 import { SettingsService } from './settings-service';
 import { NotificationService } from './notification-service';
 import { config } from '@shipyard/config';
-import { isIP } from 'node:net';
-import { lookup } from 'node:dns/promises';
+import { performCheck, validatePublicEndpoint } from './uptime-probe';
 import { and, asc, avg, count, eq, gte, isNull, lte, sql } from 'drizzle-orm';
 import { Job, Queue, Worker } from 'bullmq';
 import { db } from '../db';
@@ -35,103 +34,6 @@ function redisConnection() {
     password: url.password || undefined,
     db: url.pathname.length > 1 ? Number(url.pathname.slice(1)) : 0,
   };
-}
-
-function isPrivateAddress(address: string): boolean {
-  const version = isIP(address);
-  if (version === 4) {
-    const octets = address.split('.').map(Number);
-    const [a, b] = octets;
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      a >= 224
-    );
-  }
-  if (version === 6) {
-    const normalized = address.toLowerCase();
-    if (normalized.startsWith('::ffff:')) {
-      const mapped = normalized.slice(7);
-      return isIP(mapped) === 4 ? isPrivateAddress(mapped) : true;
-    }
-    return (
-      normalized === '::' ||
-      normalized === '::1' ||
-      normalized.startsWith('fc') ||
-      normalized.startsWith('fd') ||
-      /^fe[89ab]/.test(normalized)
-    );
-  }
-  return true;
-}
-
-async function validatePublicEndpoint(value: string): Promise<URL> {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error('Endpoint must be a valid URL');
-  }
-  if (!['http:', 'https:'].includes(url.protocol)) {
-    throw new Error('Endpoint must use HTTP or HTTPS');
-  }
-  if (url.username || url.password) throw new Error('Endpoint cannot contain credentials');
-
-  const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (
-    hostname === 'localhost' ||
-    hostname.endsWith('.localhost') ||
-    hostname.endsWith('.local') ||
-    hostname.endsWith('.internal')
-  ) {
-    throw new Error('Endpoint must be publicly reachable');
-  }
-
-  if (isIP(hostname)) {
-    if (isPrivateAddress(hostname)) throw new Error('Endpoint must be publicly reachable');
-  } else {
-    const addresses = await lookup(hostname, { all: true, verbatim: true });
-    if (!addresses.length || addresses.some(({ address }) => isPrivateAddress(address))) {
-      throw new Error('Endpoint must resolve only to public addresses');
-    }
-  }
-  return url;
-}
-
-async function performCheck(
-  endpoint: string,
-  timeoutSeconds: number,
-  extraHeaders: Record<string, string> = {},
-) {
-  const startedAt = Date.now();
-  try {
-    const url = await validatePublicEndpoint(endpoint);
-    const response = await fetch(url, {
-      method: 'GET',
-      redirect: 'manual',
-      signal: AbortSignal.timeout(timeoutSeconds * 1000),
-      headers: { 'User-Agent': 'ShipYard-Uptime/1.0', ...extraHeaders },
-    });
-    await response.body?.cancel();
-    return {
-      success: response.status >= 200 && response.status < 400,
-      status_code: response.status,
-      latency_ms: Date.now() - startedAt,
-      error: response.status >= 400 ? `HTTP ${response.status}` : null,
-    };
-  } catch (error) {
-    return {
-      success: false,
-      status_code: null,
-      latency_ms: Date.now() - startedAt,
-      error: error instanceof Error ? error.message.slice(0, 500) : 'Request failed',
-    };
-  }
 }
 
 function formatDuration(ms: number): string {
@@ -315,6 +217,14 @@ export const UptimeService = {
         { jobId: `uptime_${monitor.id}_${dueAt}` },
       );
     }
+  },
+
+  /** A one-off probe never edits monitoring settings or sends an alert. */
+  async probe(projectId: string, domain: string) {
+    const endpoint = 'https://' + domain;
+    const headers = await GateService.monitorHeaders(projectId, endpoint);
+    const { success, status_code, latency_ms } = await performCheck(endpoint, 10, headers);
+    return { success, status_code, latency_ms };
   },
 
   async runCheck(job: Job<CheckJobData>) {

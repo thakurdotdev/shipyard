@@ -11,8 +11,9 @@
   },
   "dependencies": {
     "@elysiajs/cors": "^1.4.0",
-    "@sinclair/typebox": "^0.34.41",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@shipyard/config": "workspace:*",
+    "@sinclair/typebox": "^0.34.41",
     "better-auth": "^1.6.25",
     "bullmq": "^5.81.1",
     "drizzle-orm": "^0.45.1",
@@ -20,7 +21,8 @@
     "ioredis": "^5.9.1",
     "jsonwebtoken": "^9.0.3",
     "postgres": "^3.4.7",
-    "web-push": "3.6.7"
+    "web-push": "3.6.7",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@fast-check/vitest": "^0.2.3",

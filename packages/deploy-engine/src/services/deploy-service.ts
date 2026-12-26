@@ -203,7 +203,7 @@ export const DeployService = {
     await LogService.detail(
       buildId,
       directStatic
-        ? `Hosting: static files on the domain (${staticSite!.kind === 'pages' ? 'Next.js static export' : 'single-page app'}, no application process)`
+        ? `Hosting: static files on the domain (${staticSite!.kind === 'pages' ? 'file-based routing' : 'single-page app'}, no application process)`
         : `Port: ${port}`,
     );
 
@@ -253,7 +253,7 @@ export const DeployService = {
       const staticDir = staticSite.directory;
       await LogService.step(
         buildId,
-        staticSite.kind === 'pages'
+        appType === 'nextjs'
           ? 'Serving Next.js static export with Nginx'
           : 'Serving Vite build as static files with Nginx',
       );

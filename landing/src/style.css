@@ -9,7 +9,7 @@
   --card: #111113;
   --card-2: #16161a;
   --muted: #a1a1aa;
-  --dim: #71717a;
+  --dim: #85858f;
   --line: rgba(255, 255, 255, 0.08);
   --line-strong: rgba(255, 255, 255, 0.15);
   --frame: rgba(255, 255, 255, 0.025);
@@ -27,7 +27,7 @@
   --console: #0a0a0b;
   --console-2: #121214;
   --console-fg: #e4e4e7;
-  --console-dim: #71717a;
+  --console-dim: #85858f;
   --console-line: rgba(255, 255, 255, 0.08);
 
   --radius: 14px;
@@ -42,7 +42,7 @@
   --card: #ffffff;
   --card-2: #f4f4f5;
   --muted: #52525b;
-  --dim: #71717a;
+  --dim: #65656e;
   --line: rgba(10, 10, 10, 0.08);
   --line-strong: rgba(10, 10, 10, 0.16);
   --frame: rgba(10, 10, 10, 0.025);
@@ -1230,7 +1230,7 @@ pre {
   gap: 4px;
   align-content: start;
 }
-.footer-links h4 {
+.footer-links h3 {
   font-size: 13px;
   font-weight: 500;
   color: var(--dim);
@@ -1287,5 +1287,29 @@ pre {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+  }
+}
+
+.docs-link {
+  color: var(--brand-ink);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.docs-link:hover {
+  text-decoration: underline;
+}
+@media (max-width: 490px) {
+  .nav-inner {
+    gap: 8px;
+  }
+  .nav-actions .btn span {
+    display: none;
+  }
+  .nav-actions .btn {
+    padding-inline: 8px;
+  }
+  .nav {
+    padding-inline: 4px;
   }
 }

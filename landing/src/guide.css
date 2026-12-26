@@ -1,0 +1,188 @@
+.guide.container {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 740px);
+  justify-content: center;
+  gap: clamp(32px, 7vw, 100px);
+  padding-block: 128px 70px;
+}
+.guide aside {
+  position: sticky;
+  top: 112px;
+  align-self: start;
+  font-size: 14px;
+}
+.guide aside nav {
+  margin-top: 14px;
+  display: grid;
+}
+.guide aside a {
+  padding: 6px 14px;
+  border-left: 1px solid var(--line-strong);
+  color: var(--muted);
+}
+.guide aside a:hover {
+  color: var(--fg);
+}
+.guide aside [aria-current] {
+  color: var(--brand-ink);
+  border-color: currentColor;
+}
+.guide-label {
+  color: var(--brand-ink);
+  font: 500 13px var(--mono);
+}
+.guide article {
+  color: var(--muted);
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.guide :is(h1, h2, h3, strong) {
+  color: var(--fg);
+  font-weight: 600;
+}
+.guide :is(h1, h2, h3) {
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+.guide h1 {
+  font-size: clamp(40px, 6vw, 62px);
+  margin: 14px 0 18px;
+}
+.guide h1 + p {
+  font-size: 19px;
+  line-height: 1.6;
+}
+.guide h2 {
+  border-top: 1px solid var(--line);
+  padding-top: 32px;
+  margin: 48px 0 18px;
+  font-size: 30px;
+}
+.guide h3 {
+  margin: 30px 0 12px;
+  font-size: 21px;
+}
+.guide p,
+.guide li {
+  margin-bottom: 12px;
+}
+.guide ol,
+.guide ul {
+  padding-left: 24px;
+}
+.guide li {
+  padding-left: 5px;
+}
+.guide li::marker,
+.guide main a {
+  color: var(--brand-ink);
+}
+.guide main a:hover {
+  text-decoration: underline;
+}
+.guide blockquote {
+  margin: 18px 0;
+  border-left: 2px solid var(--brand-ink);
+  padding: 10px 20px;
+  color: var(--fg);
+  background: var(--frame);
+}
+.guide blockquote p {
+  margin: 0;
+}
+.guide code {
+  font: 0.88em/1.6 var(--mono);
+  color: var(--fg);
+}
+.guide :not(pre) > code {
+  background: var(--card-2);
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+.snippet-bar,
+.guide pre,
+.guide table {
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+}
+.snippet-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 16px;
+  border-radius: 12px 12px 0 0;
+  font: 12px var(--mono);
+}
+.snippet-bar button {
+  font: 500 13px var(--font);
+  background: none;
+  color: var(--brand-ink);
+  border: 0;
+  cursor: pointer;
+  padding: 7px;
+}
+.guide pre {
+  margin: 0 0 22px;
+  overflow: auto;
+  padding: 18px;
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+}
+.guide table {
+  width: 100%;
+  border-spacing: 0;
+  border-radius: 12px;
+  margin: 22px 0;
+  font-size: 14px;
+  text-align: left;
+}
+.guide :is(td, th) {
+  padding: 12px 16px;
+  vertical-align: top;
+}
+.guide td {
+  border-top: 1px solid var(--line);
+}
+.guide :is(th, td:first-child) {
+  color: var(--fg);
+}
+.guide td:first-child {
+  width: 27%;
+}
+.guide footer {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 50px;
+  font-size: 14px;
+}
+@media (max-width: 800px) {
+  .guide.container {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 96px;
+  }
+  .guide aside {
+    position: static;
+  }
+  .guide aside nav {
+    display: flex;
+    overflow: auto;
+    white-space: nowrap;
+    margin-top: 0;
+  }
+  .guide aside strong {
+    display: none;
+  }
+  .guide aside a {
+    border-left: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 8px 10px;
+  }
+  .guide :is(td, th) {
+    padding: 10px;
+  }
+}
+
+.guide article a {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}

@@ -6,10 +6,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node check-site.mjs",
     "preview": "vite preview"
   },
   "devDependencies": {
+    "@types/markdown-it": "^14.2.0",
+    "markdown-it": "^15.2.1",
     "vite": "^8.4.0"
   }
 }

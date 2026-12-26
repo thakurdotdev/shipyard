@@ -22,5 +22,5 @@
       "elysia/*": ["./node_modules/elysia/*"]
     }
   },
-  "exclude": ["node_modules", "dist", "apps", "packages/ui"]
+  "exclude": ["node_modules", "dist", "apps", "packages/ui", "landing"]
 }

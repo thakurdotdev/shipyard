@@ -420,3 +420,40 @@ export const notificationPreferences = pgTable('notification_preferences', {
   muted_projects: text('muted_projects').notNull().default('[]'),
   updated_at: timestamp('updated_at').defaultNow().notNull(),
 });
+
+// A null allowlist includes future projects. A deleted project never widens a grant.
+export const agentTokens = pgTable(
+  'agent_tokens',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    owner: text('owner')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    digest: text('digest').notNull().unique(),
+    scopes: text('scopes').array().notNull(),
+    projectIds: uuid('project_ids').array(),
+    review: boolean('review').notNull(),
+    created: timestamp('created').defaultNow().notNull(),
+    expires: timestamp('expires').notNull(),
+    revoked: timestamp('revoked'),
+  },
+  (t) => [index('agent_owner_idx').on(t.owner)],
+);
+
+export const agentEvents = pgTable(
+  'agent_events',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    token: uuid('token')
+      .notNull()
+      .references(() => agentTokens.id, { onDelete: 'cascade' }),
+    tool: text('tool').notNull(),
+    project: uuid('project'),
+    status: text('status').notNull(),
+    // Only non-secret arguments for operations requiring human review.
+    reviewInput: text('review_input'),
+    created: timestamp('created').defaultNow().notNull(),
+  },
+  (t) => [index('agent_events_token_idx').on(t.token, t.created)],
+);

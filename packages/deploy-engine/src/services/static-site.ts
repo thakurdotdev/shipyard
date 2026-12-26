@@ -4,7 +4,7 @@ import { join, resolve } from 'path';
 /**
  * How a static site maps URLs to files.
  *  - `spa`:   one HTML shell (Vite). Unknown routes get index.html; the client router decides.
- *  - `pages`: one HTML file per route (Next.js `output: "export"`). /about is about.html or
+ *  - `pages`: one HTML file per route (Next.js export or opt-in Vite). /about is about.html or
  *             about/index.html; unknown routes get 404.html with a real 404 status.
  */
 export type StaticSiteKind = 'spa' | 'pages';
@@ -44,13 +44,23 @@ export function isNextStaticExport(appDir: string): boolean {
   }
 }
 
+// Vite uses browser-history routing by default. A multipage build can explicitly
+// opt into file routing without changing other apps that already ship a 404 page.
+export function resolveViteSite(appDir: string): StaticSite {
+  const directory = getStaticDirectory(appDir);
+  if (!existsSync(join(directory, 'shipyard-pages.txt'))) return { directory, kind: 'spa' };
+  if (!existsSync(join(directory, '404.html')) || !statSync(join(directory, '404.html')).isFile())
+    throw new Error('File-based Vite routing requires dist/404.html');
+  return { directory, kind: 'pages' };
+}
+
 /**
  * The static site a build produced, or null when the app needs a server process.
  * Vite always builds a static site (and must have dist/index.html); Next.js only
  * when exported.
  */
 export function resolveStaticSite(appType: string, appDir: string): StaticSite | null {
-  if (appType === 'vite') return { directory: getStaticDirectory(appDir), kind: 'spa' };
+  if (appType === 'vite') return resolveViteSite(appDir);
   if (appType === 'nextjs' && isNextStaticExport(appDir)) {
     return { directory: getStaticDirectory(appDir, 'out'), kind: 'pages' };
   }

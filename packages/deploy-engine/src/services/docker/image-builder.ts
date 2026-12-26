@@ -3,7 +3,7 @@ import { writeFile, unlink } from 'fs/promises';
 import { join } from 'path';
 import { execDocker, execDockerWithStream } from './exec';
 import { BuildResult, getImageName } from './types';
-import { getStaticDirectory, staticSiteLocations } from '../static-site';
+import { resolveViteSite, staticSiteLocations } from '../static-site';
 import { readGoBuildInfo, readGoVersion } from '../../utils/go';
 
 /**
@@ -224,8 +224,9 @@ export async function buildImage(
   }
 
   if (framework === 'vite') {
+    let locations: string;
     try {
-      getStaticDirectory(sourceDir);
+      locations = staticSiteLocations(resolveViteSite(sourceDir).kind);
     } catch (error) {
       return {
         success: false,
@@ -237,7 +238,7 @@ export async function buildImage(
     // development Dockerfile that runs Bun or `vite preview` on a different port.
     await writeFile(
       join(sourceDir, '.shipyard-nginx.conf'),
-      `server {\nlisten ${internalPort};\nroot /usr/share/nginx/html;\n${staticSiteLocations()}\n}\n`,
+      `server {\nlisten ${internalPort};\nroot /usr/share/nginx/html;\n${locations}\n}\n`,
     );
   }
 

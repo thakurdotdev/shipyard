@@ -86,7 +86,12 @@ async function hostsInUse(projectId: string, hosts: string[]) {
 
 export const DomainChangeService = {
   /** What changing to `input` would do, without changing anything. */
-  async check(project: Project, input: string, wwwRedirect: boolean): Promise<DomainCheck> {
+  async check(
+    project: Pick<Project, 'id'>,
+    input: string,
+    wwwRedirect: boolean,
+    { allowReplacement = true } = {},
+  ): Promise<DomainCheck> {
     const result: DomainCheck = {
       domain: input,
       site: '',
@@ -109,6 +114,10 @@ export const DomainChangeService = {
     result.www_redirect = result.custom && wwwRedirect;
     const hosts = [result.domain, ...(result.www_redirect ? [`www.${result.domain}`] : [])];
 
+    if (hosts.includes(new URL(config.publicUrl).hostname)) {
+      result.errors.push('That domain is the ShipYard dashboard');
+      return result;
+    }
     result.errors.push(...(await hostsInUse(project.id, hosts)));
 
     if (!CloudflareService.isConfigured()) {
@@ -158,9 +167,11 @@ export const DomainChangeService = {
         if (res.ok) {
           const data = (await res.json()) as { conflicts?: DomainCheck['replaces'] };
           result.replaces = data.conflicts ?? [];
-        }
+          if (!allowReplacement && (!Array.isArray(data.conflicts) || result.replaces.length))
+            result.errors.push('Site replacement requires dashboard review.');
+        } else if (!allowReplacement) result.errors.push('Could not verify site conflicts.');
       } catch {
-        // Informational only.
+        if (!allowReplacement) result.errors.push('Could not verify site conflicts.');
       }
       if (
         result.replaces.length &&
@@ -188,11 +199,16 @@ export const DomainChangeService = {
    * Starts moving a project to a new domain. Returns once it is under way; follow it with
    * getSwitch(). The live site keeps serving the old domain until the new one answers.
    */
-  async start(project: Project, input: string, wwwRedirect: boolean) {
+  async start(
+    project: Project,
+    input: string,
+    wwwRedirect: boolean,
+    options: { allowReplacement?: boolean } = {},
+  ) {
     if (switches.get(project.id)?.state === 'running') {
       throw new Error('A domain change is already running for this project');
     }
-    const check = await this.check(project, input, wwwRedirect);
+    const check = await this.check(project, input, wwwRedirect, options);
     if (check.errors.length) throw new Error(check.errors.join(' '));
     if (
       check.domain === project.domain?.toLowerCase() &&

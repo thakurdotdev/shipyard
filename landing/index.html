@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ShipYard: push-to-deploy on your own server</title>
+    <title>ShipYard | Self-hosted GitHub deployments and MCP</title>
     <meta
       name="description"
-      content="ShipYard is an open-source (MIT) platform that turns one Linux server into your own deploy platform. Connect a GitHub repo, push, and your app builds and goes live on its own domain with HTTPS."
+      content="Deploy GitHub projects to your own Linux server with ShipYard. Get automatic HTTPS, live logs, rollback and scoped MCP access for coding agents. Open source, MIT licensed."
     />
     <meta name="theme-color" content="#0a0a0b" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
@@ -17,7 +17,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://shipyard.thakur.dev/" />
     <meta property="og:site_name" content="ShipYard" />
-    <meta property="og:title" content="ShipYard: push-to-deploy on your own server" />
+    <meta property="og:title" content="ShipYard | Self-hosted GitHub deployments and MCP" />
     <meta
       property="og:description"
       content="An open-source, self-hosted PaaS. One install command, then every git push builds and goes live with HTTPS, realtime logs and one-click rollback."
@@ -27,13 +27,16 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="ShipYard: Your server. Your platform." />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="ShipYard: push-to-deploy on your own server" />
+    <meta name="twitter:title" content="ShipYard | Self-hosted GitHub deployments and MCP" />
     <meta name="twitter:description" content="An open-source, self-hosted PaaS. One install command, then every git push builds and goes live with HTTPS, realtime logs and one-click rollback." />
     <meta name="twitter:image" content="https://shipyard.thakur.dev/og.png" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
+        "@id": "https://shipyard.thakur.dev/#software",
+        "isAccessibleForFree": true,
+        "featureList": ["GitHub push-to-deploy", "Automatic HTTPS", "Build logs", "Rollback", "MCP server"],
         "name": "ShipYard",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Debian, Ubuntu",
@@ -76,11 +79,12 @@
           <a href="#faq">FAQ</a>
         </nav>
         <div class="nav-actions">
+          <a class="docs-link" href="/docs/">Docs</a>
           <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch to light theme">
             <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>
             <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>
           </button>
-          <a class="btn btn-surface btn-sm" href="https://github.com/thakurdotdev/shipyard" target="_blank" rel="noopener">
+          <a class="btn btn-surface btn-sm" aria-label="GitHub" href="https://github.com/thakurdotdev/shipyard" target="_blank" rel="noopener">
             <svg class="gh" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.73.5.67 5.56.67 11.83c0 5.01 3.25 9.26 7.76 10.76.57.1.78-.25.78-.55v-1.93c-3.16.69-3.82-1.52-3.82-1.52-.52-1.31-1.26-1.66-1.26-1.66-1.03-.7.08-.69.08-.69 1.14.08 1.74 1.17 1.74 1.17 1.01 1.74 2.66 1.24 3.31.95.1-.74.4-1.24.72-1.52-2.52-.29-5.17-1.26-5.17-5.6 0-1.24.44-2.25 1.17-3.04-.12-.29-.51-1.44.11-3 0 0 .95-.3 3.12 1.16a10.8 10.8 0 0 1 5.68 0c2.17-1.47 3.12-1.16 3.12-1.16.62 1.56.23 2.71.11 3 .73.79 1.17 1.8 1.17 3.04 0 4.35-2.65 5.31-5.18 5.59.41.35.77 1.04.77 2.1v3.11c0 .3.21.66.79.55a11.17 11.17 0 0 0 7.75-10.76C23.33 5.56 18.27.5 12 .5Z" /></svg>
             <span>GitHub</span>
           </a>
@@ -298,8 +302,8 @@
             <!-- Isolation -->
             <article class="card tile span-3">
               <div class="tile-copy">
-                <h3>Apps can't touch the platform</h3>
-                <p>Builds and apps run as their own unprivileged user, bound to loopback behind Nginx. A bad dependency script can't read ShipYard's keys or open a public port.</p>
+                <h3>Isolate apps from the platform</h3>
+                <p>Enable app isolation to run builds and apps under a separate account. Apps listen on loopback behind Nginx, away from ShipYard’s keys.</p>
               </div>
               <div class="tile-visual iso" aria-hidden="true">
                 <div class="iso-row"><span>shipyard</span><em>platform, keys, database</em></div>
@@ -370,6 +374,14 @@
           </h2>
           <div class="faq">
             <details>
+              <summary>What is ShipYard?</summary>
+              <p>ShipYard is an open-source deployment platform for your own Linux server. Push to a GitHub branch or use a coding agent to build and publish an app with HTTPS. <a class="docs-link" href="/docs/">Explore the documentation →</a></p>
+            </details>
+            <details>
+              <summary>Can I deploy Next.js without Docker?</summary>
+              <p>Yes. ShipYard runs a Next.js server under pm0 and puts Nginx in front of it. For static exports, Nginx serves the files directly. <a class="docs-link" href="/deploy/nextjs/">Deploy Next.js →</a></p>
+            </details>
+            <details>
               <summary>What do I need to run it?</summary>
               <p>A Debian or Ubuntu server you can reach over SSH, a user with sudo, and ideally a domain. The installer handles the rest: Nginx, certbot, PostgreSQL, Redis, Bun, Node.js and the process manager.</p>
             </details>
@@ -384,6 +396,10 @@
             <details>
               <summary>Can other people sign in?</summary>
               <p>You sign in with GitHub, and the first account becomes the owner. Sign-ups stay closed until the owner opens them in Settings.</p>
+            </details>
+            <details>
+              <summary>Can my coding agent deploy an app?</summary>
+              <p>Yes. Connect Codex, Claude Code or Cursor to ShipYard through MCP to publish a GitHub repository, follow builds, check the live site and roll back. Choose which projects it can manage and which permissions it gets in Settings. You can require approval for disruptive actions. <a class="docs-link" href="/docs/mcp/">Read the MCP guide →</a></p>
             </details>
             <details>
               <summary>What happens when a deploy fails?</summary>
@@ -434,15 +450,16 @@
           </div>
           <nav class="footer-links" aria-label="Footer">
             <div>
-              <h4>Product</h4>
+              <h3>Product</h3>
               <a href="#how">How it works</a>
               <a href="#features">Features</a>
               <a href="#install">Install</a>
+              <a href="/docs/mcp/">MCP docs</a>
             </div>
             <div>
-              <h4>Project</h4>
+              <h3>Project</h3>
               <a href="https://github.com/thakurdotdev/shipyard" target="_blank" rel="noopener">Source code</a>
-              <a href="https://github.com/thakurdotdev/shipyard#readme" target="_blank" rel="noopener">Documentation</a>
+              <a href="/docs/">Documentation</a>
               <a href="https://github.com/thakurdotdev/shipyard/issues" target="_blank" rel="noopener">Report an issue</a>
               <a href="https://github.com/thakurdotdev/shipyard/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
             </div>
