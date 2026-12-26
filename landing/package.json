@@ -10,8 +10,11 @@
     "preview": "vite preview"
   },
   "devDependencies": {
+    "@fontsource-variable/geist": "^6.0.0",
     "@types/markdown-it": "^14.2.0",
+    "lucide-static": "^1.96.0",
     "markdown-it": "^15.2.1",
+    "simple-icons": "^16.41.0",
     "vite": "^8.4.0"
   }
 }

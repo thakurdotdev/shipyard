@@ -1,31 +1,30 @@
-# ShipYard documentation
+# Introduction
 
-ShipYard builds applications from GitHub and serves them on your Linux server. You can deploy from a branch push, the dashboard or an agent connected through the Model Context Protocol (MCP).
+ShipYard is an open-source deployment platform for your own Linux server. Connect GitHub, push your code, and serve your apps over HTTPS.
 
-## Start here
+## Quick start
 
-1. [Install ShipYard](installation.md) on Debian or Ubuntu and connect the GitHub App.
-2. [Configure domains and HTTPS](domains.md) for the dashboard and your applications.
-3. [Deploy and verify a build](deployments.md). Learn how to restore the previous version if a release fails.
+- [Install ShipYard](installation.md) Set up your Debian or Ubuntu server and connect GitHub.
+- [Deploy an app](deployments.md) Publish your first build, check logs, and roll back a release.
+- [Domains and HTTPS](domains.md) Connect a custom domain and configure automatic HTTPS.
+- [Connect an agent](mcp.md) Deploy from Codex, Claude Code, or Cursor with MCP.
 
-## Choose a framework
+## Framework guides
 
-| Guide                       | What runs in production                              |
-| --------------------------- | ---------------------------------------------------- |
-| [Next.js](deploy/nextjs.md) | A server process or a static export served by Nginx  |
-| [Vite](deploy/vite.md)      | Static files with SPA or file-based routing          |
-| [Bun](deploy/bun.md)        | A supervised JavaScript or TypeScript service        |
-| [Go](deploy/go.md)          | A compiled executable listening on the assigned port |
+- [Next.js](deploy/nextjs.md) Server or static export
+- [Vite](deploy/vite.md) Static site or SPA
+- [Bun](deploy/bun.md) JavaScript or TypeScript
+- [Go](deploy/go.md) Compiled service
 
-ShipYard also supports Express, Hono and Elysia. For a monorepo, choose the directory containing the app before building.
+ShipYard also supports Express, Hono, and Elysia. For a monorepo, select the application folder before building.
 
-## Manage access
+## Server management
 
-- [Connect a coding agent](mcp.md) with scoped tokens, per-project permissions and optional approvals.
-- [Secure your installation](security.md) by isolating app processes and protecting private sites.
+- [Configuration](configuration.md) Manage platform settings, integrations, and build limits.
+- [Security](security.md) Isolate apps, protect private sites, and restrict origin traffic.
 
-## Compare deployment options
+## Comparisons
 
-- [ShipYard vs Coolify](compare/coolify.md) for single-server and multi-server workflows.
-- [ShipYard vs Dokploy](compare/dokploy.md) for application builds and Docker Compose stacks.
-- [ShipYard vs Vercel](compare/vercel.md) for self-hosting and managed preview deployments.
+- [ShipYard vs Coolify](compare/coolify.md) Single-server and multi-server deployments
+- [ShipYard vs Dokploy](compare/dokploy.md) Application builds and Docker Compose
+- [ShipYard vs Vercel](compare/vercel.md) Self-hosting and managed previews

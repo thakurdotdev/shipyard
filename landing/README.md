@@ -32,7 +32,7 @@ deployed commit.
 
 The site renders static HTML from the Markdown files in [docs](../docs) at build time.
 Add each page to `site.ts` and create a matching `index.html` containing the guide placeholder.
-The shared template is `guide.html`. The page registry also generates the sitemap and llms.txt.
+The shared template is `guide.html`. Keep all guide routes under `/docs/`. The registry generates navigation, the sitemap, and the search index at `/docs/search.json`. Each guide exposes its Markdown at the matching `.md` path, starting with `/docs/index.md`. Agents can use `/docs/llms.txt` for discovery or `/docs/llms-full.txt` for the complete text. The build checks every Markdown file against the generated site.
 
 Update the Deploy Engine before deploying the site. The marker `public/shipyard-pages.txt`
 and `public/404.html` opt into file-based Vite routing. With a different host, configure

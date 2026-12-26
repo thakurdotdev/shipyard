@@ -6,13 +6,6 @@
     <!-- metadata -->
     <meta name="theme-color" content="#0a0a0b" />
     <link rel="icon" href="/favicon.ico" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap"
-      rel="stylesheet"
-    />
-
     <script>
       try {
         const t = localStorage.getItem('shipyard-landing-theme');
@@ -23,37 +16,75 @@
   <body>
     <a class="skip" href="#main">Skip to content</a>
 
-    <header class="nav" id="nav">
-      <div class="nav-inner">
-        <a class="brand" href="/" aria-label="ShipYard home">
-          <img src="/logo.png" alt="" width="28" height="28" />
-          <span>ShipYard</span>
-        </a>
-        <nav class="nav-links" aria-label="Sections">
-          <a href="/#how">How it works</a>
-          <a href="/#features">Features</a>
-          <a href="/#faq">FAQ</a>
-        </nav>
-        <div class="nav-actions">
-          <a class="docs-link" href="/#install">Install</a>
-          <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch to light theme">
-            <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>
-            <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>
-          </button>
-        </div>
+    <header class="docs-header">
+      <div class="topbar">
+        <button id="browse" class="icon-btn" aria-label="Browse documentation">
+          <!-- icon:menu -->
+        </button>
+        <a class="brand" href="/" aria-label="ShipYard home"
+          ><img src="/logo.png" alt="" width="28" height="28" />ShipYard</a
+        >
+        <a class="docs-home" href="/docs/">Docs</a>
+        <button id="search" aria-label="Search documentation">
+          <!-- icon:search --><span>Search docs...</span><kbd>Ctrl K</kbd>
+        </button>
+        <a
+          class="github"
+          href="https://github.com/thakurdotdev/shipyard"
+          aria-label="ShipYard on GitHub"
+          ><!-- icon:github --><span>GitHub</span></a
+        >
+        <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch to light theme">
+          <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path
+              d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"
+            />
+          </svg>
+          <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+        </button>
       </div>
     </header>
-    <div class="guide container">
-      <aside>
-        <strong>On this page</strong>
-        <nav aria-label="On this page"><!-- toc --></nav>
-      </aside>
+    <div class="guide">
+      <div id="rail">
+        <nav id="catalog" aria-label="Documentation"><!-- sidebar --></nav>
+      </div>
       <main id="main">
-        <div class="guide-label"><a href="/docs/">Documentation</a> / <!-- section --></div>
-        <article><!-- content --></article>
-        <footer><a href="/">← ShipYard home</a><a href="https://github.com/thakurdotdev/shipyard/tree/main/docs">View on GitHub ↗</a></footer>
+        <div class="crumb"><!-- section --></div>
+        <article class="ARTICLE_CLASS"><!-- content --></article>
+        <nav class="pager" aria-label="Adjacent guides"><!-- pager --></nav>
       </main>
+      <aside>
+        <strong><!-- icon:align-left -->On this page</strong>
+        <nav aria-label="On this page"><!-- toc --></nav>
+        <div class="resources">
+          <button id="copy-page">
+            <!-- icon:copy --><span aria-live="polite">Copy page</span>
+          </button>
+          <a href="RAW_PATH"><!-- icon:file-text -->View Markdown</a>
+          <a href="/docs/llms.txt"><!-- icon:bot -->Agent index</a>
+          <a href="/docs/llms-full.txt"><!-- icon:files -->Full docs (TXT)</a>
+        </div>
+      </aside>
     </div>
+    <dialog id="drawer" aria-label="Documentation menu">
+      <form method="dialog">
+        Documentation<button class="icon-btn" aria-label="Close menu"><!-- icon:x --></button>
+      </form>
+    </dialog>
+    <dialog id="finder" aria-label="Search documentation">
+      <form method="dialog">
+        <!-- icon:search --><input
+          type="search"
+          placeholder="Search docs..."
+          aria-label="Search docs"
+          autofocus
+        /><button>Esc</button>
+      </form>
+      <div id="results" aria-live="polite"></div>
+    </dialog>
     <script type="module" src="/src/guide.ts"></script>
   </body>
 </html>

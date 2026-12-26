@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 220" fill="none">
+ <defs>
+  <pattern id="grid" width="52" height="28" patternUnits="userSpaceOnUse"><path d="M0 0L52 28M52 0L0 28" stroke="#99aa86" stroke-opacity=".23" stroke-width=".75"/></pattern>
+  <radialGradient id="halo"><stop stop-color="white"/><stop offset=".53" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+  <mask id="fade"><ellipse cx="172" cy="118" rx="168" ry="110" fill="url(#halo)"/></mask>
+  <linearGradient id="top" x2="1" y2=".5"><stop stop-color="#ecffb9"/><stop offset="1" stop-color="#a3e635"/></linearGradient>
+  <linearGradient id="front"><stop stop-color="#3b4232"/><stop offset="1" stop-color="#161a12"/></linearGradient>
+  <g id="box" stroke-linejoin="round">
+   <path d="M-60 0L0 32L60 0V19Q60 22 56 24L5 51Q0 54-5 51L-56 24Q-60 22-60 19Z" fill="url(#front)" stroke="#788569"/>
+   <path d="M0 33L60 0V19Q60 22 56 24L5 51L0 52Z" fill="#11150c" stroke="#647553"/>
+   <path d="M-57 -3L-5 -31Q0 -34 5 -31L57 -3Q63 0 57 3L5 31Q0 34-5 31L-57 3Q-63 0-57-3" fill="#30362a" stroke="#8e9d81"/>
+   <path d="M-51 15l19 10" stroke="#c1f974" stroke-width="3" stroke-linecap="round"/>
+   <path d="M14 34l5-3m5-3 5-3m5-3 5-3m5-3 5-3" stroke="#849376" stroke-width="2"/>
+  </g>
+ </defs>
+ <rect width="330" height="220" fill="url(#grid)" mask="url(#fade)"/>
+ <g stroke="#91ba50" stroke-linejoin="round">
+  <path d="M38 104l54 29 36-19M67 178l68-37M189 161l32 17 66-35M218 95l66-35M112 78L81 61" stroke-dasharray="4 3"/>
+  <g fill="#bdf56a"><circle cx="38" cy="104" r="3"/><circle cx="67" cy="178" r="3"/><circle cx="287" cy="143" r="3"/><circle cx="284" cy="60" r="3"/><circle cx="81" cy="61" r="3"/></g>
+ </g>
+ <g transform="translate(174 65)">
+  <use href="#box" y="54"/><use href="#box" y="27"/><use href="#box"/>
+  <path d="M-57 -3L-5 -31Q0 -34 5 -31L57 -3Q63 0 57 3L5 31Q0 34-5 31L-57 3Q-63 0-57-3" fill="url(#top)" stroke="#ddff9e" stroke-width="1.6"/>
+  <path d="M-19 -2L-3 -2 -3 7M5 5L20 -3" stroke="#233010" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+ </g>
+</svg>
