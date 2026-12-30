@@ -18,7 +18,7 @@ module.exports = {
       script: 'dist/index.js',
       cwd: 'packages/deploy-engine',
       interpreter: 'bun',
-      max_memory_restart: '2G',
+      max_memory_restart: '4G',
       env: {
         NODE_ENV: 'production',
         PORT: 4012,
